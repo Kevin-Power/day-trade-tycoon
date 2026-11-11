@@ -72,6 +72,12 @@ export type TapeChartProps = {
   appendCurrentQuote?: boolean;
   /** Source-complete bars only. Centers candles in their interval and dates closes at its end. */
   completedBarSeconds?: number;
+  /**
+   * While the newest of the completedBarSeconds bars is still forming (the desk replaying a minute trade by trade):
+   * the replay clock in seconds, before `now`. The line reaches this moment and nothing is drawn ahead of it; candles
+   * and volume columns stay in their minute.
+   */
+  headT?: number;
   startT: number;
   endT: number;
   now: number;
@@ -253,10 +259,18 @@ function paint(
   // The trading desk's own rules (spec 2026-10-15): symmetric intraday range, padded candle range,
   // wider candles, merged labels and a readout strip. Other screens keep the previous drawing.
   const deskChart = terminal && !isIndex;
-  const window = chartWindow({ ...opt, wave: opt.variant === "jiangbo" });
   const interval = opt.completedBarSeconds;
+  // The bars are those revealed by `now`. While the newest one is still forming, everything dated by a moment (the
+  // line's latest point, fills, marks) is drawn up to the replay clock and never ahead of it.
+  const head =
+    interval && opt.headT !== undefined && Number.isFinite(opt.headT) && opt.headT < opt.now ? opt.headT : undefined;
+  const barWindow = chartWindow({ ...opt, wave: opt.variant === "jiangbo" });
+  const window =
+    head === undefined ? barWindow : chartWindow({ ...opt, now: head, wave: opt.variant === "jiangbo" });
+  /** Where a bar's close is drawn on a line: the end of its interval, or the replay clock inside the forming one. */
+  const closeAt = (t: number) => (head === undefined ? t + (interval ?? 0) : Math.min(t + (interval ?? 0), head));
   const bars = (
-    interval ? completedBarsInWindow(opt.bars, window, interval) : inChartWindow(opt.bars, window)
+    interval ? completedBarsInWindow(opt.bars, barWindow, interval) : inChartWindow(opt.bars, barWindow)
   ).filter(isDrawableBar);
   // Desk 江波 view: a fixed axis at the previous close ±priceBand (±10%, or the 放大 step).
   const band =
@@ -266,7 +280,7 @@ function paint(
   ctx.canvas.dataset.band = band ? String(opt.priceBand) : "";
   // EMA lines (desk only): every revealed minute since 09:00 feeds them, not only the visible window.
   const emaSource =
-    deskChart && opt.emaPeriods?.length ? emaSourceBars(opt.bars, window.dataEnd, interval) : [];
+    deskChart && opt.emaPeriods?.length ? emaSourceBars(opt.bars, barWindow.dataEnd, interval) : [];
   const emaLines = (opt.emaPeriods ?? []).slice(0, 2).map((period, index) => {
     const values = emaSeries(
       emaSource.map((bar) => bar.c),
@@ -293,13 +307,14 @@ function paint(
     ticks,
     variant: opt.variant,
     completedBarSeconds: interval,
+    headT: head,
     current:
-      opt.appendCurrentQuote !== false && window.dataEnd >= opt.now && opt.now >= window.start
+      opt.appendCurrentQuote !== false && barWindow.dataEnd >= opt.now && opt.now >= barWindow.start
         ? { t: opt.now, p: opt.last }
         : undefined,
   });
   const current =
-    window.dataEnd >= opt.now ? opt.last : (points.at(-1)?.p ?? bars.at(-1)?.c ?? opt.prev);
+    barWindow.dataEnd >= opt.now ? opt.last : (points.at(-1)?.p ?? bars.at(-1)?.c ?? opt.prev);
   const label = (price: number) => (isIndex ? formatIndex(price) : formatPrice(price));
   const font = `${c.fontSize}px ${c.font}`;
   ctx.font = font;
@@ -338,7 +353,8 @@ function paint(
     deskChart && pointed
       ? "c" in pointed
         ? pointed
-        : bars.find((bar) => bar.t + (interval ?? 0) === pointed.t)
+        : (bars.find((bar) => closeAt(bar.t) === pointed.t && bar.c === pointed.p) ??
+          bars.find((bar) => closeAt(bar.t) === pointed.t))
       : undefined;
   // The desk draws its readout in a strip above the plot, so it never covers the line or axis text.
   // On narrow screens the strip wraps onto more lines rather than dropping fields. A narrow chart (the phone's 江波圖
@@ -646,7 +662,7 @@ function paint(
       let begun = false;
       for (const bar of bars) {
         if (typeof bar.a !== "number" || !Number.isFinite(bar.a)) continue;
-        const x = xOf(isCandles ? candleTime(bar) : bar.t + (interval ?? 0));
+        const x = xOf(isCandles ? candleTime(bar) : closeAt(bar.t));
         if (begun) ctx.lineTo(x, yOf(bar.a));
         else ctx.moveTo(x, yOf(bar.a));
         begun = true;
@@ -663,13 +679,13 @@ function paint(
     ctx.strokeStyle = c.vwap;
     ctx.lineWidth = 1.25;
     for (const bar of opt.bars) {
-      if (bar.t + (interval ?? 0) > window.dataEnd || ![bar.t, bar.c, bar.v].every(Number.isFinite))
+      if (bar.t + (interval ?? 0) > barWindow.dataEnd || ![bar.t, bar.c, bar.v].every(Number.isFinite))
         continue;
       weighted += bar.c * bar.v;
       volume += bar.v;
       vwapNow = volume > 0 ? weighted / volume : bar.c;
       if (bar.t < window.start) continue;
-      const x = xOf(bar.t + (interval ?? 0));
+      const x = xOf(closeAt(bar.t));
       const y = yOf(vwapNow);
       if (!begun) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
@@ -757,7 +773,7 @@ function paint(
     // and price lines, so the price stays visible at the limit, at a 前高 and anywhere else.
     drawLabels(labelLayers.under);
     // Under the price line, so the price stays on top.
-    drawEma((time) => xOf(time + (interval ?? 0)));
+    drawEma((time) => xOf(closeAt(time)));
     ctx.lineWidth = terminal ? 1.5 : 2;
     ctx.lineJoin = "round";
     ctx.lineCap = "round";
@@ -781,7 +797,7 @@ function paint(
   // 過前高: an amber point-down mark over the close of the breakout minute, and its name in an amber tag above it.
   for (const mark of inChartWindow(opt.breakouts ?? [], window).slice(0, 8)) {
     if (isIndex) break;
-    const x = xOf(mark.t + (isCandles ? (interval ? interval / 2 : 0) : (interval ?? 0)));
+    const x = xOf(isCandles ? mark.t + (interval ? interval / 2 : 0) : closeAt(mark.t));
     const y = yOf(mark.p);
     ctx.save();
     ctx.fillStyle = c.warn;

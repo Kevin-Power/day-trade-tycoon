@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useGate } from "@/lib/gate/context";
 import { MORNING_EXERCISES } from "@/lib/morning-exercises";
 
-export const MANUAL_VERSION = "2026-11-09-class6";
+export const MANUAL_VERSION = "2026-11-11-class7";
 const PDF_HREF = `/daytrade-tycoon-manual.pdf?v=${MANUAL_VERSION}`;
 const GITHUB = "https://github.com/Kevin-Power/day-trade-tycoon";
 
@@ -216,8 +216,8 @@ function Play() {
           檔，開局後不能再改），查看規則。選擇觀察方向與商品後，可直接套用計畫範本（突破前高、回測平盤、先看不做）按「用這個計畫開始」，或選「自己寫」填寫理由、進場及停止條件後保存。開始按鈕下方的「觸價單」預設開啟（停利最低獲利檔、停損 10 檔），停利可以多加幾檔、停損可以改檔數，也可以關閉。
         </Step>
         <Step n="2" title="逐分鐘看真實行情">
-          09:00 尚無完整分鐘 K。按頁首「+1 分」才揭露第一根，連同這一分鐘的真實成交；也可按「播放」連續前進（1x 每 2 秒、2x 每 1
-          秒一分鐘）。離開分頁或重新進入會保持暫停。切換股票不改變時鐘。
+          09:00 尚無完整分鐘 K。按頁首「+1 分」才揭露第一根，連同這一分鐘的真實成交；也可按「播放」連續前進（1x 每 6 秒、3x 每 2
+          秒、6x 每 1 秒一分鐘；1x 時畫面每 0.1 秒走真實的 1 秒）。江波圖的線頭跟著時鐘走，成交回報在走到那一筆成交時才出現。按「暫停」後，已經揭露的這一分鐘會播完才停。離開分頁或重新進入會保持暫停。切換股票不改變時鐘。
         </Step>
         <Step n="3" title="核對紙上委託">
           先看完第一根完整 K，再決定是否送出紙上委託，每筆 1–400 張（可直接打數字，或按「快選」點選）。同時最多一筆待處理委託，可先撤回。送出不等於成交：量夠才成交，委託後碰到價格的真實成交累計到委託張數，才一次全部成交；不考慮排隊，所以對學員稍微有利。成交時再檢核資金與庫存。

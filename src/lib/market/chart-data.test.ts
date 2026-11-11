@@ -301,6 +301,23 @@ test("historical minute close is plotted at completion with no invented current 
   );
 });
 
+test("the minute still forming is plotted at the replay clock, completed minutes at their end", () => {
+  const bars = [0, 60, 120].map((t) => ({ t, o: 100, h: 105, l: 98, c: 102 + t / 60, v: 0 }));
+  const at = (headT?: number) =>
+    chartLinePoints({ bars, ticks: [], variant: "stock", completedBarSeconds: 60, headT });
+  // 09:02:15 on the replay clock: the newest minute's latest trade sits there, not a whole minute ahead.
+  assert.deepEqual(at(135), [
+    { t: 60, p: 102 },
+    { t: 120, p: 103 },
+    { t: 135, p: 104 },
+  ]);
+  assert.deepEqual(at(120).at(-1), { t: 120, p: 104 }, "the minute's first moment");
+  // Once the clock is at (or past) the minute's end, and without a clock, the close is at the end as before.
+  assert.deepEqual(at(180), at());
+  assert.deepEqual(at(400), at());
+  assert.deepEqual(at().at(-1), { t: 180, p: 104 });
+});
+
 test("missing source minutes remain gaps instead of interpolated paths", () => {
   const points = [
     { t: 60, p: 99 },

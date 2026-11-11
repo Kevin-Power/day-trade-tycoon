@@ -1,7 +1,8 @@
 // Real trade-by-trade replay (富邦逐筆) on a disposable desk-server runtime (after desk-seed). Plays the desk and
 // samples it every 100 ms: the price moves several times inside each minute, stays inside that minute's real high
 // and low and rests on its real close; the hero's best bid/ask always match the ladder; the clock runs through the
-// seconds; the tape's newest trade is the price on screen; replayed prices say 「成交 · 歷史重播」 and nothing of the
+// seconds, and after 暫停 runs on to the end of its minute (收尾中) before it reads 已暫停; the tape's newest trade is
+// the price on screen; replayed prices say 「成交 · 歷史重播」 and nothing of the
 // quote says 模擬 (the market data is real since 2026-10-28; only the paper trading is 模擬); the tape is labelled
 // 富邦逐筆 and shows each trade's lots, as the lesson's volume is in lots; the main thread has no long stalls; and
 // with 即送 armed the ladder holds still under the pointer (refreshing at most once, at a new minute). No entry
@@ -96,7 +97,8 @@ for (const viewport of [
     await page.evaluate(() => (window.__longTasks = []));
     await page.getByRole("button", { name: "自動重播", exact: true }).click();
     const samples = [];
-    const until = Date.now() + 6500;
+    // 1x plays a market minute in 6 s and asks for the first one at once: 9 s holds two minutes, the second mid-way.
+    const until = Date.now() + 9000;
     const tabs = page.locator('nav[aria-label="個股資訊分頁"]');
     let onTape = false;
     while (Date.now() < until) {
@@ -109,14 +111,28 @@ for (const viewport of [
       await page.waitForTimeout(100);
     }
     await page.getByRole("button", { name: "暫停重播", exact: true }).click();
-    await page.waitForTimeout(2200);
+    // Paused mid-minute, the desk plays the minute it already has to its end: the clock says 收尾中 (still lit) and
+    // keeps running, then reads 已暫停 on the whole minute.
+    const clockState = () =>
+      page.evaluate(() => {
+        const clock = document.querySelector(".td-clock");
+        return { state: clock?.dataset.state, word: clock?.querySelector("small")?.textContent?.trim(), time: clock?.querySelector("strong")?.textContent?.trim() };
+      });
+    const settling = await clockState();
+    if (settling.state !== "running" || settling.word !== "收尾中")
+      fail(`${viewport.name}: paused mid-minute the clock reads "${settling.word}" (${settling.state}) at ${settling.time}`);
+    await page.locator('.td-clock[data-state="paused"]').waitFor({ timeout: 9000 });
+    const settled = await clockState();
+    if (settled.word !== "已暫停") fail(`${viewport.name}: after the minute played out the clock reads "${settled.word}"`);
+    if (settled.time <= settling.time) fail(`${viewport.name}: the clock did not run on after 暫停 (${settling.time} → ${settled.time})`);
+    await page.waitForTimeout(300);
     const rest = await page.evaluate(sample);
     const after = await state(page);
     const longTasks = await page.evaluate(() => window.__longTasks);
     const code = rest.code;
     const bars = after.bars[code];
     const played = bars.slice(startCursor);
-    if (played.length < 2) fail(`${viewport.name}: only ${played.length} minutes played in 6.5 s`);
+    if (played.length < 2) fail(`${viewport.name}: only ${played.length} minutes played in 9 s`);
     // Inside every played minute the price stays within the real range; at rest it is the real close.
     const prices = samples.map((s) => number(s.price));
     const lo = Math.min(...played.map((bar) => bar.l), bars[startCursor - 1].c);
@@ -180,7 +196,7 @@ for (const viewport of [
       await tabs.getByRole("button", { name: "五檔" }).click();
       await page.getByRole("switch", { name: "閃電即送" }).click();
       await page.getByRole("button", { name: "自動重播", exact: true }).click();
-      // Auto-play advances after its first interval; hover once a minute is replaying.
+      // Auto-play asks for a minute at once; hover once it is replaying.
       await page.locator(".td-hero-stamp", { hasText: "成交 · 歷史重播" }).waitFor({ timeout: 8000 });
       await page.locator(".td-book-head").hover();
       // Prices and quantities: in a bid/ask bounce the quotes stay put while the quantities still shift.

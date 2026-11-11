@@ -2,18 +2,21 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Bar } from "./game/types.ts";
 import type { TradeRow } from "./lessons/trades.ts";
-import type { MorningBookCell } from "./morning.ts";
+import type { MorningBookCell, MorningFill, MorningOrder } from "./morning.ts";
 import {
   advanceReplay,
+  holdAccount,
   lastTrade,
   liveSession,
   recentTrades,
   referencePrice,
   replayClock,
   replayMs,
+  replayPlaying,
   replayStep,
   serverSession,
   settledSession,
+  shownAccount,
   shownBook,
   startReplay,
   type ReplayCatalog,
@@ -79,7 +82,7 @@ test("at rest the desk shows the session itself, so nothing re-renders for the r
 
 test("part-way through a minute every stock's newest bar is what its real trades so far made", () => {
   const s = session();
-  // 1× plays the minute in 1.8 s: a quarter of the way is 09:02:15, so the two trades at that moment are in.
+  // A quarter of the way through the minute is 09:02:15, so the two trades at that moment are in.
   const live = liveSession(s, 0.25, CATALOG);
   assert.equal(live.replay?.playedMs, 135_000);
   assert.deepEqual(live.bars["2317"].slice(0, 2), BARS["2317"].slice(0, 2));
@@ -129,6 +132,13 @@ test("the latest trade and the replay clock follow the real trades played, and r
   assert.deepEqual([rest.price, rest.side, rest.second], [101.5, null, 170], "between the bid and the ask: neither");
   assert.equal(replayClock(session()), 180);
   assert.equal(lastTrade(session({ cursor: 0, bars: {}, tape: {}, latest: undefined }), "2317", CATALOG), null);
+});
+
+test("the desk is playing until its newest minute has played out, then it rests", () => {
+  assert.equal(replayPlaying(liveSession(session(), 0, CATALOG)), true);
+  assert.equal(replayPlaying(liveSession(session(), 0.99, CATALOG)), true);
+  assert.equal(replayPlaying(liveSession(session(), 1, CATALOG)), false);
+  assert.equal(replayPlaying(session()), false);
 });
 
 test("recent trades run newest first across minutes and never show a trade the replay has not reached", () => {
@@ -181,16 +191,127 @@ test("a new minute plays only when the run moves forward exactly one minute with
 });
 
 test("replay progress starts with the new minute, runs at the current speed and never rewinds", () => {
-  const resting = startReplay({ fraction: 1, at: 0 }, session({ cursor: 2, latest: undefined }), 1000);
+  const resting = startReplay({ fraction: 1, at: 0 }, session({ cursor: 2, latest: undefined }), 1000, 6000);
   assert.deepEqual(resting, { id: "run-1", cursor: 2, fraction: 1, at: 1000 });
-  const playing = startReplay(resting, session(), 2000);
-  assert.deepEqual(playing, { id: "run-1", cursor: 3, fraction: 0, at: 2000 });
-  const at1x = advanceReplay(playing, 2900, 1800);
+  const playing = startReplay(resting, session(), 2000, 6000);
+  assert.deepEqual(playing, { id: "run-1", cursor: 3, fraction: 0, at: 2000, startedAt: 2000, intervalMs: 6000 });
+  // 1x: a minute every 6 seconds, so 3 seconds in is half-way through it.
+  const at1x = advanceReplay(playing, 5000, 6000);
   assert.equal(at1x.fraction, 0.5);
-  // Switching to 2x halfway: the replay carries on from where it is, only faster.
-  const at2x = advanceReplay(at1x, 3350, 900);
-  assert.equal(at2x.fraction, 1);
-  assert.equal(advanceReplay(advanceReplay(playing, 2900, 1800), 2950, 3600).fraction > 0.5, true);
+  // Switching to 3x halfway: the replay carries on from where it is, only faster.
+  const at3x = advanceReplay(at1x, 6000, 2000);
+  assert.equal(at3x.fraction, 1);
+  assert.equal(advanceReplay(advanceReplay(playing, 5000, 6000), 5100, 12000).fraction > 0.5, true);
+  // The learner's own order answers with the same minute: the replay carries on untouched.
+  assert.deepEqual(startReplay(at1x, session({ revision: 10 }), 5200, 6000), at1x);
+});
+
+const minute = (cursor: number) => session({ cursor, latest: { cell: cursor - 1, trades: {} } });
+
+test("a minute plays for as long as minutes really take to arrive, so the line does not stop to wait", () => {
+  const first = startReplay({ id: "run-1", cursor: 2, fraction: 1, at: 0 }, session(), 10_000, 6000);
+  assert.equal(first.lagMs, undefined, "nothing measured yet: the minute plays in the 6 seconds between advances");
+  assert.equal(advanceReplay(first, 13_000, 6000).fraction, 0.5);
+  // The next minute came 6.12 s after this one started: 120 ms was the wait for the server's answer.
+  const second = startReplay(first, minute(4), 16_120, 6000);
+  assert.equal(second.lagMs, 120);
+  assert.equal(advanceReplay(second, 16_120 + 3060, 6000).fraction, 0.5);
+  // Each new measurement moves the estimate half-way.
+  const third = startReplay(second, minute(5), 22_200, 6000);
+  assert.equal(third.lagMs, 100);
+  // A pause, a faster manual step or a speed change is not a measurement: the estimate stays.
+  const paused = startReplay(third, minute(6), 60_000, 6000);
+  assert.equal(paused.lagMs, 100);
+  const early = startReplay(paused, minute(7), 61_500, 6000);
+  assert.equal(early.lagMs, 100);
+  const faster = startReplay(early, minute(8), 67_700, 2000);
+  assert.deepEqual([faster.lagMs, faster.intervalMs], [100, 2000]);
+  assert.equal(startReplay(faster, minute(9), 69_760, 2000).lagMs, 80);
+  // A loaded run (no trades to play) rests and starts measuring afresh.
+  assert.deepEqual(startReplay(faster, session({ cursor: 9, latest: undefined }), 70_000, 2000), {
+    id: "run-1",
+    cursor: 9,
+    fraction: 1,
+    at: 70_000,
+  });
+});
+
+const WAITING: MorningOrder = { id: "o-1", code: "2317", side: "buy", shares: 1000, status: "pending", submittedCursor: 2 };
+const BOUGHT: MorningFill = { id: "o-1", code: "2317", side: "buy", shares: 1000, price: 101, fee: 143, tax: 0, t: 135, ms: 135_000 };
+// The run one minute earlier, with a buy waiting; then the minute that filled it at 09:02:15.
+const earlier = (over: Partial<ReplayState> = {}) =>
+  session({
+    cursor: 2,
+    revision: 8,
+    bars: { "2317": BARS["2317"].slice(0, 2), "2330": [] },
+    equity: 9_800_000 + 2000 * 100.5,
+    orders: [WAITING],
+    latest: { cell: 1, trades: {} },
+    ...over,
+  });
+const filled = (over: Partial<ReplayState> = {}) =>
+  session({
+    cash: 9_800_000 - 101_000 - 143,
+    equity: 9_800_000 - 101_000 - 143 + 3000 * 101.5,
+    positions: [{ code: "2317", shares: 3000, averageCost: 100.33 }],
+    orders: [{ ...WAITING, status: "filled", price: 101 }],
+    fills: [BOUGHT],
+    ...over,
+  });
+
+test("what a minute did to the account shows when the replay reaches that trade, never before it", () => {
+  const before = earlier();
+  const after = filled();
+  const hold = holdAccount(before, after)!;
+  assert.equal(hold.dueMs, 135_000);
+  // Kept back: the account as it was, on the server's run, minute, revision and bars.
+  for (const key of ["orders", "fills", "positions", "cash"] as const) assert.deepEqual(hold.shown[key], before[key]);
+  for (const key of ["id", "cursor", "revision", "bars", "latest", "tape"] as const) assert.equal(hold.shown[key], after[key]);
+  // Its holdings follow the minute's prices: valued at the minute's close here, at each trade played on the desk.
+  assert.equal(hold.shown.equity, before.equity + 2000 * (101.5 - 100.5));
+  assert.equal(liveSession(hold.shown, 0.2, CATALOG).equity, before.equity + 2000 * (100.5 - 100.5));
+  // 09:02:12 is before the fill; 09:02:15 is its moment; the minute's end always shows the server's account.
+  assert.equal(shownAccount(after, hold, 0.2), hold.shown);
+  assert.equal(shownAccount(after, hold, 0.25), after);
+  assert.equal(shownAccount(after, hold, 0.6), after);
+  assert.equal(shownAccount(after, hold, 1), after);
+  assert.equal(shownAccount(after, null, 0.1), after);
+  assert.equal(JSON.stringify(before), JSON.stringify(earlier()), "the views are not changed");
+});
+
+test("a minute that left the account alone keeps nothing back", () => {
+  // Only prices moved: the same cash, orders, fills and holdings (their value is the desk's to follow).
+  assert.equal(holdAccount(earlier({ orders: [] }), session()), null);
+  assert.equal(holdAccount(earlier(), session({ orders: [{ ...WAITING }] })), null);
+});
+
+test("only a newly revealed minute is kept back: the learner's own orders, loads and jumps show at once", () => {
+  const after = filled();
+  assert.equal(holdAccount(null, after), null);
+  assert.equal(holdAccount(earlier(), null), null);
+  assert.equal(holdAccount(session(), filled({ revision: 10 })), null, "the same minute: an answer to the learner's own action");
+  assert.equal(holdAccount(earlier({ cursor: 1 }), after), null, "a jump");
+  assert.equal(holdAccount(earlier({ id: "run-0" }), after), null, "another run");
+  assert.equal(holdAccount(earlier(), filled({ latest: undefined })), null, "a loaded run plays nothing");
+});
+
+test("an account change without a trade's moment waits for the minute's end; several fills wait for the last", () => {
+  const due = (after: ReplayState) => holdAccount(earlier(), after)!.dueMs;
+  // The classroom closed the waiting order (教材結束, 資金不足): nothing says when, so the minute's end.
+  assert.equal(due(session({ orders: [{ ...WAITING, status: "cancelled", reason: "教材已結束，限價未達價，取消未成交委託" }] })), 180_000);
+  // A waiting limit's gathered lots changed, no fill yet.
+  assert.equal(due(session({ orders: [{ ...WAITING, filledLots: 1, filledValue: 101 }] })), 180_000);
+  // An old lesson's fill has no ms.
+  assert.equal(due(filled({ fills: [{ ...BOUGHT, ms: undefined }] })), 180_000);
+  // The buy at 09:02:15 and its 停利 sell at 09:02:50: both show at the later one (late, never early).
+  const sold: MorningFill = { id: "o-2", code: "2317", side: "sell", shares: 3000, price: 101.5, fee: 433, tax: 456, t: 170, ms: 170_000 };
+  assert.equal(due(filled({ fills: [BOUGHT, sold] })), 170_000);
+  assert.equal(due(filled({ fills: [sold, BOUGHT] })), 170_000);
+  // A moment outside the minute cannot be trusted: inside it at the nearest edge.
+  assert.equal(due(filled({ fills: [{ ...BOUGHT, ms: 119_000 }] })), 120_000);
+  assert.equal(due(filled({ fills: [{ ...BOUGHT, ms: 999_000 }] })), 180_000);
+  // Fills the desk had already shown do not count.
+  assert.equal(holdAccount(earlier({ fills: [BOUGHT] }), filled({ fills: [BOUGHT] }))!.dueMs, 180_000);
 });
 
 // 2317's recorded book in the playing minute (cell 2: 120 000 to 179 999 ms).
