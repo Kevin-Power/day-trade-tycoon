@@ -2713,8 +2713,8 @@ html:has(.trading-desk) #app {
 .trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-replay {
   display: grid;
   order: 10;
-  /* 1x and 2x are 44px wide each at least (with the group's border). */
-  grid-template-columns: minmax(0, 2fr) minmax(92px, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  /* 1x, 3x and 6x are 44px wide each at least (three of them and the two gaps between). */
+  grid-template-columns: minmax(0, 1.6fr) minmax(136px, 1fr) minmax(0, 1fr) minmax(0, 1fr);
   width: 100%;
   margin-left: 0;
 }
@@ -3255,8 +3255,8 @@ html:has(.trading-desk) #app {
   align-items: center;
 }
 
-/* Senior mode: replay controls on two rows so 2x and 復盤 are not cut. (Narrow phones keep one row since
-   2026-10-31: 播放 narrower, 1x/2x 44px each, 復盤 without its icon.) */
+/* Senior mode: replay controls on two rows so the speeds and 復盤 are not cut. (Narrow phones keep one row since
+   2026-10-31: 播放 narrower, the speeds 44px each, 復盤 without its icon; the narrowest with less padding.) */
 .trading-desk[data-layout="senior"] .td-replay {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
@@ -3271,7 +3271,10 @@ html:has(.trading-desk) #app {
 }
 @media (max-width: 359px) {
   .trading-desk[data-layout="phone"] .td-replay {
-    grid-template-columns: minmax(0, 1.2fr) 92px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1.3fr) 136px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .trading-desk[data-layout="phone"] .td-replay button {
+    padding: 0 6px;
   }
   .trading-desk[data-layout="phone"] .td-speed {
     display: flex;
@@ -3313,6 +3316,16 @@ html:has(.trading-desk) #app {
   }
   .trading-desk[data-layout="desktop"] :is(.td-home, .td-tool, .td-replay button) {
     padding: 0 8px;
+  }
+}
+/* Under 1280px the three speeds (1x, 3x, 6x since 2026-11-11) take the room of two: tighter replay buttons and
+   復盤 without its icon, so the reading-size switch stays on the bar at 1200px. */
+@media (max-width: 1279px) {
+  .trading-desk[data-layout="desktop"] .td-replay button {
+    padding: 0 6px;
+  }
+  .trading-desk[data-layout="desktop"] .td-replay > button:not(.td-play) svg {
+    display: none;
   }
 }
 

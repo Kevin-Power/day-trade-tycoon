@@ -12,7 +12,14 @@ import { TapeChart } from "@/components/charts";
 import { DeskBar, HintBar, LessonSelect, StatusBar } from "@/components/morning-desk-bar";
 import { LessonPicker } from "@/components/lesson-picker";
 import { AbandonRun, RunRecords } from "@/components/run-records";
-import { REPLAY_DELAY, type ReplaySpeed } from "@/lib/replay-speed";
+import {
+  DEFAULT_REPLAY_SPEED,
+  REPLAY_DELAY,
+  advanceWait,
+  repacedArrival,
+  type MinuteArrival,
+  type ReplaySpeed,
+} from "@/lib/replay-speed";
 import { TradeTape } from "@/components/trade-tape";
 import { useTickReplay } from "@/components/use-tick-replay";
 import { OrderNoticeToast } from "@/components/order-notice";
@@ -71,6 +78,7 @@ import {
 } from "@/lib/morning-index";
 import {
   replayClock,
+  serverSession,
   settledSession,
   withoutNewestMinute,
   type LiveMorningState,
@@ -525,7 +533,9 @@ function MorningLesson({
   const [feedback, setFeedback] = useState("");
   // Sends that failed in this visit (server refusal or a dropped connection), listed in 委託回報.
   const [failures, setFailures] = useState<LocalOrderFailure[]>([]);
-  const [speed, setSpeed] = useState<ReplaySpeed>(1);
+  const [speed, setSpeed] = useState<ReplaySpeed>(DEFAULT_REPLAY_SPEED);
+  // How many of the learner's own actions were sent: from each one on, the desk shows the server's account.
+  const [acted, setActed] = useState(0);
   const [resourcesOpen, setResourcesOpen] = useState(false);
   const resourcesHeading = useRef<HTMLHeadingElement>(null);
   const [clock, setClock] = useState(() => Date.now());
@@ -654,6 +664,23 @@ function MorningLesson({
     };
   }, []);
 
+  // When the minute on screen came to this desk. Declared before the replay's timer, which reads it in the same
+  // commit: the next minute is due one pace after this one came, whatever was sent or paused in between.
+  const minuteAt = useRef<MinuteArrival & { key: string }>({ key: "", at: 0, stepped: false });
+  useEffect(() => {
+    const key = session ? `${session.id}:${session.cursor}` : "";
+    if (minuteAt.current.key === key) return;
+    const stepped = session ? minuteAt.current.key === `${session.id}:${session.cursor - 1}` : false;
+    minuteAt.current = { key, at: Date.now(), stepped };
+  }, [session]);
+  const changeSpeed = (next: ReplaySpeed) => {
+    minuteAt.current = {
+      ...minuteAt.current,
+      ...repacedArrival(minuteAt.current, REPLAY_DELAY[speed], REPLAY_DELAY[next], Date.now()),
+    };
+    setSpeed(next);
+  };
+
   useEffect(() => {
     if (!auto || !session || session.completed || busy || atCheckpoint || atEnd || error || notice)
       return;
@@ -681,7 +708,7 @@ function MorningLesson({
             setAuto(false);
         });
       },
-      Math.max(REPLAY_DELAY[speed], nextAdvanceAt - Date.now() + 30),
+      Math.max(advanceWait(minuteAt.current, REPLAY_DELAY[speed], Date.now()), nextAdvanceAt - Date.now() + 30),
     );
     return () => window.clearTimeout(timer);
   }, [auto, session, busy, atCheckpoint, atEnd, error, notice, nextAdvanceAt, request, speed]);
@@ -702,22 +729,6 @@ function MorningLesson({
   useEffect(() => {
     if (planOpen) planRegion.current?.scrollIntoView({ block: "start", behavior: "auto" });
   }, [planOpen]);
-
-  useEffect(() => {
-    const run = data?.state;
-    if (!run || !catalog) return;
-    const previous = heardFills.current;
-    heardFills.current = { id: run.id, count: run.fills.length };
-    if (!previous || previous.id !== run.id || run.fills.length <= previous.count) return;
-    const fill = run.fills[run.fills.length - 1];
-    say(
-      fillAnnouncement(
-        fill,
-        catalog.symbols.find((symbol) => symbol.code === fill.code)?.name ?? fill.code,
-        run.orders.find((order) => order.id === fill.id)?.auto,
-      ),
-    );
-  }, [data?.state, catalog, say]);
 
   const activeRun = Boolean(data?.state && !data.state.completed);
   useEffect(() => {
@@ -771,10 +782,8 @@ function MorningLesson({
       },
       { lesson: session.lessonId },
     );
-    if (next?.state)
-      setFeedback(
-        `已前進至 ${formatTime(next.state.cursor * 60).slice(0, 5)}。${next.state.fills.length > session.fills.length ? "本分鐘有新的紙上成交，請核對下方紀錄。" : ""}`,
-      );
+    // A fill of this minute is said when the replay reaches it (the notice on top), not here ahead of the line.
+    if (next?.state) setFeedback(`已前進至 ${formatTime(next.state.cursor * 60).slice(0, 5)}。`);
   }
 
   function openReview() {
@@ -846,6 +855,8 @@ function MorningLesson({
   ) {
     if (!session || session.revision !== revision) return false;
     if (!fromTradeBar) setAuto(false);
+    // The answer is about the account as the server has it: the desk shows that one from here on.
+    setActed((count) => count + 1);
     const requestId = crypto.randomUUID();
     const sent = await send(
       {
@@ -897,6 +908,7 @@ function MorningLesson({
   async function cancel(orderId: string) {
     if (!session) return;
     setAuto(false);
+    setActed((count) => count + 1);
     const next = await request(
       {
         action: "cancel",
@@ -913,6 +925,7 @@ function MorningLesson({
   async function finish(reflection: string) {
     if (!session) return;
     setAuto(false);
+    setActed((count) => count + 1);
     // Browsers start audio only inside a tap; the chime itself plays when the points come back.
     if (useDisplayPreferences.getState().sound) unlockChime();
     const next = await request(
@@ -996,9 +1009,12 @@ function MorningLesson({
   const marketSession = newPlan ? null : session;
   // The recorded book of the newest minute (one stock's); a new plan's preview has none.
   const deskBook = newPlan ? undefined : data?.book;
-  const pendingOrder = marketSession?.orders.find((item) => item.status === "pending" && !item.auto);
   // What the desk shows: a newly revealed minute plays trade by trade. Orders use the same run and revision.
-  const liveMarket = useTickReplay(marketSession ?? null, catalog, REPLAY_DELAY[speed] * 0.9);
+  const liveMarket = useTickReplay(marketSession ?? null, catalog, REPLAY_DELAY[speed], acted);
+  // The account on the desk: what the playing minute did to it (a fill, an exit, a closed order) comes when the
+  // replay reaches that trade, so 成交 is never said, heard or listed ahead of the line.
+  const account = liveMarket ? serverSession(liveMarket) : null;
+  const pendingOrder = account?.orders.find((item) => item.status === "pending" && !item.auto);
   // Alerts and minute tables wait for the replaying minute to finish, so nothing is announced ahead of it.
   const replaying = Boolean(liveMarket?.replay);
   const settled = useMemo(
@@ -1063,7 +1079,22 @@ function MorningLesson({
     () => Object.fromEntries((catalog?.symbols ?? []).map((symbol) => [symbol.code, symbol.name])),
     [catalog],
   );
-  const orderNotice = useOrderNotice(marketSession && !replaying ? marketSession : null, stockNames);
+  const orderNotice = useOrderNotice(account, stockNames);
+  // Fills are read out as they show, and only those that happen while watching (not what a loaded run already had).
+  useEffect(() => {
+    if (!account || !catalog) return;
+    const previous = heardFills.current;
+    heardFills.current = { id: account.id, count: account.fills.length };
+    if (!previous || previous.id !== account.id || account.fills.length <= previous.count) return;
+    const fill = account.fills[account.fills.length - 1];
+    say(
+      fillAnnouncement(
+        fill,
+        catalog.symbols.find((symbol) => symbol.code === fill.code)?.name ?? fill.code,
+        account.orders.find((order) => order.id === fill.id)?.auto,
+      ),
+    );
+  }, [account, catalog, say]);
   const deskSession = liveMarket ?? marketSession;
   const deskProfit = deskSession && !showPlan ? deskSession.equity - deskSession.startingCash : null;
   const accessCard = access ? (
@@ -1240,7 +1271,7 @@ function MorningLesson({
               setFeedback("");
               setAuto((value) => !value);
             }}
-            onSpeed={setSpeed}
+            onSpeed={changeSpeed}
             onAdvance={() => void advance()}
             onReview={openReview}
             onResources={() => setResourcesOpen((value) => !value)}
@@ -1593,9 +1624,7 @@ function MorningLesson({
               {singlePane && (
                 <MobileDock
                   active={activePane}
-                  pending={
-                    marketSession?.orders.filter((item) => item.status === "pending").length ?? 0
-                  }
+                  pending={account?.orders.filter((item) => item.status === "pending").length ?? 0}
                   profit={deskProfit}
                   onSelect={setActivePane}
                 />
@@ -2019,6 +2048,7 @@ function MorningChart({
             startT={view.startT}
             endT={view.endT}
             now={now}
+            headT={session.replay ? session.replay.playedMs / 1000 : undefined}
             swingHighs={swingHighs}
             breakouts={breakouts}
             fills={fills}

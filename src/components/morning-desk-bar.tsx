@@ -5,10 +5,10 @@ import { DisplayControls } from "@/components/display-controls";
 import { FubonEntry } from "@/components/fubon-entry";
 import type { MorningAlert } from "@/lib/morning-alerts";
 import type { MorningState } from "@/lib/morning";
-import { replayClock } from "@/lib/morning-live";
+import { replayClock, replayPlaying } from "@/lib/morning-live";
 import type { MorningExercise } from "@/lib/morning-exercises";
 import { formatMoney, formatTime } from "@/lib/utils";
-import { REPLAY_DELAY, type ReplaySpeed } from "@/lib/replay-speed";
+import { REPLAY_DELAY, REPLAY_SPEEDS, type ReplaySpeed } from "@/lib/replay-speed";
 
 export function DeskBar({ children }: { children?: ReactNode }) {
   return (
@@ -106,8 +106,11 @@ export function StatusBar({
   onResources: () => void;
 }) {
   const profit = session ? session.equity - session.startingCash : 0;
-  const state = showPlan ? "idle" : completed ? "done" : auto ? "running" : "paused";
-  const stateWord = showPlan ? "待開始" : completed ? "已完成" : auto ? "重播中" : "已暫停";
+  // A paused desk plays out the minute the server already gave it: the clock runs on to that minute's end, and
+  // says so, instead of reading 已暫停 over moving digits.
+  const settling = !auto && !showPlan && !completed && session !== null && replayPlaying(session);
+  const state = showPlan ? "idle" : completed ? "done" : auto || settling ? "running" : "paused";
+  const stateWord = showPlan ? "待開始" : completed ? "已完成" : auto ? "重播中" : settling ? "收尾中" : "已暫停";
   return (
     <DeskBar>
       <LessonSelect options={lessons} lessonId={lessonId} disabled={busy} onChange={onLessonChange} />
@@ -115,7 +118,7 @@ export function StatusBar({
         <span>{exercise?.no ?? "自由練習"}</span>
         <strong>{exercise?.title ?? "真實歷史行情練習"}</strong>
       </span>
-      <span className="td-clock" data-state={state}>
+      <span className="td-clock" data-state={state} title={settling ? "已按暫停：這一分鐘播完就停" : undefined}>
         <i aria-hidden />
         <strong>{showPlan ? "09:00:00" : formatTime(session ? replayClock(session) : cursor * 60)}</strong>
         {/* Narrow phones hide the word; screen readers always get it from the copy beside it. */}
@@ -162,10 +165,11 @@ export function StatusBar({
               <span>{auto ? "暫停" : "播放"}</span>
             </button>
             <span className="td-speed" role="group" aria-label="重播速度">
-              {([1, 2] as const).map((value) => (
+              {REPLAY_SPEEDS.map((value) => (
                 <button
                   key={value}
                   type="button"
+                  title={`每 ${REPLAY_DELAY[value] / 1000} 秒前進 1 分鐘`}
                   aria-pressed={speed === value}
                   onClick={() => onSpeed(value)}
                 >

@@ -198,11 +198,18 @@ export function chartLinePoints(input: {
   current?: TickPt;
   /** Completed source bars: the close belongs to the END of its interval. */
   completedBarSeconds?: number;
+  /**
+   * The replay clock (seconds) while the newest bar is still forming: its latest trade is plotted there, not at the
+   * end of an interval the clock has not reached. Nothing is plotted ahead of it.
+   */
+  headT?: number;
 }): TickPt[] {
   if (input.variant === "jiangbo" && input.ticks.length)
     return input.ticks.map((tick) => ({ ...tick }));
+  const end = (bar: Bar) => bar.t + (input.completedBarSeconds ?? 0);
+  const head = input.headT;
   const points = input.bars.map((bar) => ({
-    t: bar.t + (input.completedBarSeconds ?? 0),
+    t: head === undefined ? end(bar) : Math.min(end(bar), head),
     p: bar.c,
   }));
   // An observed current quote can differ from the forming minute's close after a fill.
