@@ -97,7 +97,8 @@ for (const viewport of [
     await page.evaluate(() => (window.__longTasks = []));
     await page.getByRole("button", { name: "自動重播", exact: true }).click();
     const samples = [];
-    // 1x plays a market minute in 6 s and asks for the first one at once: 9 s holds two minutes, the second mid-way.
+    // The desk opens at 3x (since 2026-11-14): a market minute in 2 s, the first asked at once, so 9 s holds about
+    // four minutes and the pause lands mid-minute.
     const until = Date.now() + 9000;
     const tabs = page.locator('nav[aria-label="個股資訊分頁"]');
     let onTape = false;

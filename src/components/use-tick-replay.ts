@@ -11,12 +11,13 @@ import {
   type ReplayProgress,
 } from "@/lib/morning-live";
 import type { ReplayState } from "@/lib/market/real-replay";
+import { replayFrameMs } from "@/lib/replay-speed";
 
 /**
- * About ten desk updates a second: smooth enough to read as live trading, light enough for phones. Every trade
- * that reached its moment since the last update shows in the next one, so a busy second never slows the replay.
+ * How early an animation frame may come and still count as the next update: a frame's timestamp is when the frame
+ * began, a little before the last update was timed, so without the slack every update would slip one refresh.
  */
-const FRAME_MS = 100;
+const FRAME_SLACK_MS = 4;
 
 /** The session being shown, how far its newest minute has played, and what of its account is kept back. */
 type Track = {
@@ -32,6 +33,10 @@ type Track = {
  * as minutes really take to arrive and the clock runs on without stopping. A minute plays only when the same run
  * moved forward one minute with that minute's trades; loading, switching runs or jumping shows the session as it is.
  * A speed change mid-minute only changes the pace; a hidden tab jumps to the minute's end.
+ *
+ * The desk updates once a market second at 1x and 3x (every two at 6x, see `replayFrameMs`), on the display's own
+ * refresh so the steps are evenly spaced. Every trade that reached its moment since the last update shows in the
+ * next one, so a busy second or a slow phone never slows the replay: it only takes bigger steps.
  *
  * What a minute did to the learner's account (a fill, a 停利／停損 exit, a closed order) is shown when the replay
  * reaches that trade, never before it: until then the desk has the account as it was. `acted` counts the learner's
@@ -59,15 +64,30 @@ export function useTickReplay(
 
   useEffect(() => {
     if (current.progress.fraction >= 1) return;
-    const timer = window.setTimeout(() => {
+    const frameMs = replayFrameMs(intervalMs);
+    // Due one frame after the last update, not after this effect: effects run after the paint, so counting from
+    // here would add a display refresh to every step (a slow phone measured 51 ms instead of 33 at 3x).
+    const due = current.progress.at + frameMs;
+    const step = () =>
       setTrack((latest) => ({
         ...latest,
         progress: document.hidden
           ? { ...latest.progress, fraction: 1 }
           : advanceReplay(latest.progress, performance.now(), intervalMs),
       }));
-    }, FRAME_MS);
-    return () => window.clearTimeout(timer);
+    let frame = 0;
+    const onFrame = (now: number) => {
+      if (now >= due - FRAME_SLACK_MS) step();
+      else frame = window.requestAnimationFrame(onFrame);
+    };
+    frame = window.requestAnimationFrame(onFrame);
+    // Animation frames can be rare: a hidden tab gets none (its minute then ends at once, as it always has), and some
+    // browsers slow them down (WebKit on the QA PC fired about three a second). A timer takes the step one frame late.
+    const late = window.setTimeout(step, Math.max(0, due - performance.now()) + frameMs);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(late);
+    };
   }, [current, intervalMs]);
 
   const fraction = current.progress.fraction;

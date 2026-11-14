@@ -7,12 +7,24 @@ import {
   REPLAY_SPEEDS,
   advanceWait,
   repacedArrival,
+  replayFrameMs,
 } from "./replay-speed.ts";
 
-test("the desk opens at 1x, six seconds a market minute; 6x is the server's floor", () => {
-  assert.equal(DEFAULT_REPLAY_SPEED, 1);
+test("the desk opens at 3x, two seconds a market minute; 1x is six, 6x is the server's floor", () => {
+  assert.equal(DEFAULT_REPLAY_SPEED, 3);
   assert.deepEqual(REPLAY_SPEEDS.map((speed) => REPLAY_DELAY[speed]), [6000, 2000, 1000]);
   assert.equal(REPLAY_DELAY[6], ADVANCE_FLOOR_MS);
+});
+
+test("at 1x and 3x the desk updates once a market second; 6x is held to about thirty updates a second", () => {
+  const marketSecondsPerUpdate = (speed: 1 | 3 | 6) => replayFrameMs(REPLAY_DELAY[speed]) / (REPLAY_DELAY[speed] / 60);
+  assert.equal(replayFrameMs(REPLAY_DELAY[1]), 100);
+  assert.ok(Math.abs(marketSecondsPerUpdate(1) - 1) < 1e-9);
+  assert.ok(Math.abs(marketSecondsPerUpdate(3) - 1) < 1e-9);
+  assert.ok(marketSecondsPerUpdate(6) <= 2);
+  assert.equal(replayFrameMs(REPLAY_DELAY[6]), 33);
+  // A slower pace never updates less than ten times a second.
+  assert.equal(replayFrameMs(60_000), 100);
 });
 
 test("the next minute is due one pace after the minute on screen came", () => {
