@@ -16,7 +16,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit } from "playwright";
+import { chromium } from "playwright";
+import { launchWebKit } from "./webkit-launch.mjs";
 import { breakoutsOf, freshBreakout } from "../../src/lib/morning-alerts.ts";
 import { deriveSwingHighs } from "../../src/lib/market/swing-highs.ts";
 import { formatPrice } from "../../src/lib/market/ticks.ts";
@@ -90,7 +91,7 @@ else if (!found.filled) fail(`${found.code}'s exit at cell ${found.cursor} did n
 
 const browser =
   engineName === "webkit"
-    ? await webkit.launch()
+    ? await launchWebKit()
     : await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
 const page = await context.newPage();

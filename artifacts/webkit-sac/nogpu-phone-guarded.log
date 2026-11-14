@@ -1,0 +1,4 @@
+WebKit cannot draw on this PC right now (a canvas drawn and decoded as a PNG gave "EncodingError: Loading error." after 15138 ms), so
+every WebKit result would be wrong. This run stops here; nothing in the desk was checked.
+No Smart App Control block was logged in the last 10 minutes; look at WebKitGPUProcess.exe first.
+Details: docs/webkit-smart-app-control-2026-11-14.md

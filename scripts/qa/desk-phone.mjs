@@ -18,7 +18,8 @@
 //      whole holding, and the chart names its 成本 line. Before it, the 江波圖 opens on 放大 (2026-11-04), 江波 brings
 //      the ±10% scale back and the device remembers it; after the next minute no feedback line pushes the page down.
 // Runs in chromium or webkit (Safari's engine). Usage: node scripts/qa/desk-phone.mjs <baseUrl> <label> [chromium|webkit]
-import { chromium, webkit } from "playwright";
+import { chromium } from "playwright";
+import { launchWebKit } from "./webkit-launch.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -27,7 +28,7 @@ const out = fileURLToPath(new URL(`../../artifacts/trading-desk-qa/${label}/`, i
 mkdirSync(out, { recursive: true });
 const browser =
   engineName === "webkit"
-    ? await webkit.launch()
+    ? await launchWebKit()
     : await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 const results = {};
 const failures = [];

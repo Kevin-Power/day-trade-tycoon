@@ -3,7 +3,8 @@
 // phone's 下單 tab (下單商品). Safari draws native controls light unless the page asks for a dark color scheme,
 // which hid the desk's light text on light menus.
 // Usage: node scripts/qa/desk-controls.mjs <baseUrl> <label> [chromium|webkit]
-import { chromium, webkit } from "playwright";
+import { chromium } from "playwright";
+import { launchWebKit } from "./webkit-launch.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -70,7 +71,7 @@ async function open(page) {
 
 const browser =
   engineName === "webkit"
-    ? await webkit.launch()
+    ? await launchWebKit()
     : await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 
 const desktop = await (await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })).newPage();
