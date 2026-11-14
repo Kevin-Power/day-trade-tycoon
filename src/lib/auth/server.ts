@@ -38,10 +38,15 @@ export const auth = betterAuth({
   rateLimit: {
     enabled: true, window: 60, max: 100,
     customRules: {
-      "/sign-in/email": { window: 600, max: 12 },
-      "/sign-up/email": { window: 600, max: 8 },
-      // A whole class often shares one network exit.
-      "/sign-in/anonymous": { window: 600, max: 60 },
+      // 2026-11-14: 石大哥 wants every learner on an account. A class signs up and logs in together on one classroom
+      // network, which 8 sign-ups and 12 log-ins per 10 minutes blocked; the entry gate already keeps strangers out.
+      "/sign-in/email": { window: 600, max: 300 },
+      "/sign-up/email": { window: 600, max: 200 },
+      // Every page asks who is signed in; with the default 100 a minute, a class of 100+ opening the desk together on
+      // one network would see some learners as signed out. It only reads.
+      "/get-session": { window: 60, max: 600 },
+      // A whole class often shares one network exit (164 learners practised on the 11/10 class).
+      "/sign-in/anonymous": { window: 600, max: 200 },
     },
   },
   hooks: {

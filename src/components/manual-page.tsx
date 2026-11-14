@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useGate } from "@/lib/gate/context";
 import { MORNING_EXERCISES } from "@/lib/morning-exercises";
 
-export const MANUAL_VERSION = "2026-11-14-class8";
+export const MANUAL_VERSION = "2026-11-14-class9";
 const PDF_HREF = `/daytrade-tycoon-manual.pdf?v=${MANUAL_VERSION}`;
 const GITHUB = "https://github.com/Kevin-Power/day-trade-tycoon";
 
@@ -228,11 +228,14 @@ function Play() {
           會先停下來，可寫復盤或延伸到 10:30；除了觸價單，本課不會替你平倉。
         </Step>
         <Step n="5" title="保存復盤">
-          填寫自己的觀察與下次重點，再結束並保存。等待中的委託會取消，剩餘庫存保留；取消與庫存狀態會如實記錄。完成計畫、曾經等待及完成復盤是操作紀錄，不是獲利能力認證。
+          10:00 停下來時按「現在寫復盤」（任何時候也可以按頁首的「復盤」）。點一句帶入（例如「有等到過前高才買」「過前高時有看內外盤和五檔」），可以再自己改，然後按「保存復盤，完成這一輪」，就能寫新計畫再練一輪。等待中的委託會取消，剩餘庫存保留；取消與庫存狀態會如實記錄。完成計畫、曾經等待及完成復盤是操作紀錄，不是獲利能力認證。
         </Step>
       </ol>
       <p className="mt-5 text-base leading-7 text-muted">
         換日不會刪除原進度，回到原日期會恢復該日最新一輪與原主題。已有未完成練習時，先完成本輪復盤，再寫新計畫選另一主題；從大廳點選主題不會覆寫原計畫。
+      </p>
+      <p className="mt-3 text-base leading-7 text-muted">
+        想從頭再練一次，按「重來一局」（10:00 停下來時也有）：這一局不保存、不計紀律分數，回到選股和計畫。訪客頁上的「換人練習」是把手機交給別人用，會換成新的訪客，這支手機上的練習都不會保存，按下去前會先問一次。
       </p>
       <p className="mt-3 text-base leading-7 text-muted">
         網路回覆失敗時，依頁面提示重試同一筆操作或重新載入進度；先確認已保存的狀態，再做下一步。不同分頁同時操作時，系統會要求重新載入最新進度。
@@ -446,7 +449,7 @@ function Agenda() {
           填寫觀察方向、商品、理由、進場與停止條件，並確認「觸價單」的停利、停損（預設最低獲利檔／停損 10 檔）。計畫文字是復盤用；買進成交後會自動賣出的，只有觸價單。
         </Step>
         <Step n="5" title="留時間做復盤">
-          核對實際紙上委託、成交、費稅和剩餘庫存，再寫下這次觀察。確認保存完成後才離開；新一輪不會改寫已完成的紀錄。
+          核對實際紙上委託、成交、費稅和剩餘庫存，再寫下這次觀察；可以點一句帶入再自己改。確認保存完成後才離開；新一輪不會改寫已完成的紀錄。學員想重來請按「重來一局」，不要按「換人練習」（會換成新的訪客，練習不會保存）。
         </Step>
       </ol>
     </Section>

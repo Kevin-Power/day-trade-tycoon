@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   BookOpen,
   Check,
@@ -104,6 +104,7 @@ import {
   shortDate,
 } from "@/lib/lesson-choice";
 import { cn, formatTime } from "@/lib/utils";
+import { addQuickReview, hasQuickReview, quickReviews } from "@/lib/review-quick";
 import { formatPrice } from "@/lib/market/ticks";
 import {
   DESK_EMA_PERIODS,
@@ -1306,7 +1307,16 @@ function MorningLesson({
             {linkNotice && (
               <LinkNoticeBanner notice={linkNotice} onDismiss={() => setLinkNotice(null)} />
             )}
-            {guest && <GuestBanner compact={layout === "desktop"} />}
+            {guest && (
+              <GuestBanner
+                compact={layout === "desktop"}
+                restart={
+                  session && !completed && !newPlan && !atCheckpoint ? (
+                    <AbandonRun label="重來一局" busy={Boolean(busy)} onConfirm={() => void abandon()} />
+                  ) : null
+                }
+              />
+            )}
             {data.blockedRun && (
               <div role="status" className="td-banner td-blocked">
                 <p>
@@ -1338,6 +1348,8 @@ function MorningLesson({
                   <button type="button" className="td-button" onClick={() => setExtended(true)}>
                     延伸觀察至 10:30
                   </button>
+                  {/* The stop learners got stuck at on 11/10: starting over is offered here too (asked first). */}
+                  <AbandonRun label="重來一局" busy={Boolean(busy)} onConfirm={() => void abandon()} />
                 </div>
               </div>
             )}
@@ -2222,6 +2234,7 @@ function ReflectionForm({
   const [reflection, setReflection] = useState("");
   const [invalid, setInvalid] = useState(false);
   const exercise = getMorningExercise(session.plan.exerciseId);
+  const quickLabel = useId();
   return (
     <form
       className="mt-5 space-y-4"
@@ -2250,6 +2263,28 @@ function ReflectionForm({
           </ul>
         </div>
       )}
+      <div className="space-y-2">
+        <p id={quickLabel} className="text-base font-medium">
+          點一句帶入，可以再自己改：
+        </p>
+        <div className="flex flex-wrap gap-2" role="group" aria-labelledby={quickLabel}>
+          {quickReviews(session.plan.entry).map((sentence) => (
+            <button
+              key={sentence}
+              type="button"
+              disabled={busy}
+              aria-pressed={hasQuickReview(reflection, sentence)}
+              onClick={() => {
+                setReflection((text) => addQuickReview(text, sentence));
+                setInvalid(false);
+              }}
+              className="td-quick-review min-h-11 rounded-full border border-border px-4 text-base"
+            >
+              {sentence}
+            </button>
+          ))}
+        </div>
+      </div>
       <label className="block text-base font-medium">
         這一輪有沒有依計畫等待？觀察或操作後，我想調整哪一件事？
         <textarea
