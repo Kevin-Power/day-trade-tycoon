@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { useRouterState } from "@tanstack/react-router";
 import { GateScreen } from "@/components/gate-screen";
-import { submitPassword } from "@/lib/gate/client";
+import { submitClassPass, submitPassword } from "@/lib/gate/client";
 import { isGatePublicPath } from "@/lib/gate/public-path";
+import { classPassOf } from "@/lib/gate/class-pass-copy";
 
 type GateCtx = { lock: () => void; unlocked: boolean };
 const GateContext = createContext<GateCtx | null>(null);
@@ -34,9 +35,16 @@ function OnlineGate({ children }: { children: ReactNode }) {
     }).catch(() => window.alert("教室入口暫時連不上，尚未登出。請再試一次。"));
   }, []);
   const open = useCallback(() => setPhase("open"), []);
+  // The teacher's class link opens with the pass instead of the code (2026-11-14).
+  const pass = classPassOf(pathname);
   if (!isGatePublicPath(pathname)) {
     if (phase === "checking") return <div className="min-h-dvh bg-bg p-8 text-muted">確認教室入場狀態…</div>;
-    if (phase !== "open") return <GateScreen onOpen={open} submit={submitPassword} />;
+    if (phase !== "open")
+      return pass ? (
+        <GateScreen onOpen={open} submit={() => submitClassPass(pass)} classPass />
+      ) : (
+        <GateScreen onOpen={open} submit={submitPassword} />
+      );
   }
   return <GateContext.Provider value={{ lock, unlocked: phase === "open" }}>{children}</GateContext.Provider>;
 }

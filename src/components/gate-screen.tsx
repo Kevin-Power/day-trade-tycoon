@@ -3,13 +3,16 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, LoaderCircle } from "@/lib/icons";
 import { AuthPasswordInput, ClassroomAuthLayout } from "@/components/classroom-auth-layout";
 import { CONSENT, DISCLAIMER } from "@/lib/provenance";
+import { CLASS_PASS_NOTE } from "@/lib/gate/class-pass-copy";
 
 type Props = {
   onOpen: () => void;
   submit: (password: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** Opened from the teacher's class link (/join/…): no code to type, only the agreement; submit sends the pass. */
+  classPass?: boolean;
 };
 
-export function GateScreen({ onOpen, submit }: Props) {
+export function GateScreen({ onOpen, submit, classPass = false }: Props) {
   const [password, setPassword] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -42,29 +45,44 @@ export function GateScreen({ onOpen, submit }: Props) {
         <p className="mt-2 text-base leading-7 text-muted">
           重播真實交易日 09:00–10:30 的行情，用 1,000 萬模擬資金練習當沖。委託不會送到券商。
         </p>
+        {classPass ? (
+          <p className="mt-3 rounded-lg border border-border bg-bg/50 p-3 text-base leading-7 text-fg">
+            {CLASS_PASS_NOTE}
+          </p>
+        ) : null}
       </div>
 
       <form onSubmit={onSubmit} aria-busy={busy}>
-        <AuthPasswordInput
-          id="classroom-gate"
-          inputRef={inputRef}
-          label="教室入場碼"
-          name="password"
-          autoComplete="off"
-          required
-          disabled={busy}
-          value={password}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? "classroom-gate-error" : undefined}
-          onChange={(event) => {
-            setPassword(event.target.value);
-            if (error) setError("");
-          }}
-          hint="入場碼由講師於課前提供，請勿公開分享。"
-        />
+        {classPass ? null : (
+          <AuthPasswordInput
+            id="classroom-gate"
+            inputRef={inputRef}
+            label="教室入場碼"
+            name="password"
+            autoComplete="off"
+            required
+            disabled={busy}
+            value={password}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? "classroom-gate-error" : undefined}
+            onChange={(event) => {
+              setPassword(event.target.value);
+              if (error) setError("");
+            }}
+            hint="入場碼由講師於課前提供，請勿公開分享。"
+          />
+        )}
         {error ? (
           <p id="classroom-gate-error" className="mt-3 text-sm leading-6 text-up" role="alert">
             {error}
+            {classPass ? (
+              <>
+                {" "}
+                <a href="/" className="font-medium underline">
+                  改用入場碼進入
+                </a>
+              </>
+            ) : null}
           </p>
         ) : null}
 
@@ -93,7 +111,7 @@ export function GateScreen({ onOpen, submit }: Props) {
           disabled={busy || !agreed}
         >
           {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
-          {busy ? "正在核對入場碼…" : "進入教室"}
+          {busy ? (classPass ? "正在核對課程連結…" : "正在核對入場碼…") : "進入教室"}
           {!busy ? <ArrowRight aria-hidden="true" /> : null}
         </button>
         <p className="mt-3 text-pretty text-sm leading-6 text-muted">
@@ -101,17 +119,20 @@ export function GateScreen({ onOpen, submit }: Props) {
         </p>
       </form>
 
-      {/* Students bring the teacher's code, so the guest trial is the quieter way in, after the form. */}
-      <div className="access-trial mt-7 border-t border-border pt-6">
-        <p className="text-base font-semibold text-fg">沒有入場碼？</p>
-        <p className="mt-1 text-base leading-7 text-muted">
-          不用帳號，跟著步驟試一次下單，看成交和成本怎麼算。
-        </p>
-        <Link to="/try" className="academy-button-secondary mt-4 !min-h-12 w-full !text-base">
-          先體驗模擬操作
-          <ArrowRight aria-hidden="true" />
-        </Link>
-      </div>
+      {/* Students bring the teacher's code, so the guest trial is the quieter way in, after the form. A class link
+          needs no code, so it does not offer the trial. */}
+      {classPass ? null : (
+        <div className="access-trial mt-7 border-t border-border pt-6">
+          <p className="text-base font-semibold text-fg">沒有入場碼？</p>
+          <p className="mt-1 text-base leading-7 text-muted">
+            不用帳號，跟著步驟試一次下單，看成交和成本怎麼算。
+          </p>
+          <Link to="/try" className="academy-button-secondary mt-4 !min-h-12 w-full !text-base">
+            先體驗模擬操作
+            <ArrowRight aria-hidden="true" />
+          </Link>
+        </div>
+      )}
     </ClassroomAuthLayout>
   );
 }
