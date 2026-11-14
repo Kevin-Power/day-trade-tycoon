@@ -1,6 +1,6 @@
 # 當沖大富翁：本機對外服務
 
-應用部署在這台 Windows 主機，以正式 Node build 提供網頁，專用 Cloudflare Tunnel 將 `https://rich.yilutek.com` 轉送到 `127.0.0.1:8790`。不需要新增路由器或 Windows inbound 規則。網站可用性仍依賴本機開機、網路正常、使用者已登入且服務正在執行。
+應用部署在這台 Windows 主機，以正式 Node build 提供網頁，專用 Cloudflare Tunnel 將 `https://rich.yilutek.com` 轉送到 `127.0.0.1:8790`。不需要新增路由器或 Windows inbound 規則。網站可用性仍依賴本機開機、網路正常且服務正在執行；排程以預設方式安裝時還要使用者已登入，改用「開機自動啟動（免登入）」一節的安裝方式則開機後自己啟動。
 
 ## 檔案與秘密
 
@@ -85,9 +85,33 @@ supervisor 監控 app 和 tunnel，app 異常時撤下 tunnel，失敗後有間�
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosting\host.ps1 install-task
 ```
 
-建立專用排程 `DayTradeTycoonHost`，以目前使用者、Limited 權限執行。此命令只安裝排程，不即時啟動，也不需要管理員權限。**主機開機但使用者尚未登入時不會啟動網站；登出可能中斷服務。** 不可把這個設定描述成全天候、不需登入的 Windows 系統服務。若要開機前即供應服務，需另外規劃有權限的 Windows service、專用服務帳號和資料權限。
+建立專用排程 `DayTradeTycoonHost`，以目前使用者、Limited 權限執行。此命令只安裝排程，不即時啟動，也不需要管理員權限。**主機開機但使用者尚未登入時不會啟動網站；登出可能中斷服務。** 不可把這個設定描述成全天候、不需登入的 Windows 系統服務。要在開機後不必登入就供應服務，改用下一節的免登入安裝。
 
 排程對它啟動的 supervisor 設有失敗後每分鐘重啟、最多 3 次；不會接管原先由其他程序直接啟動的 instance。更新啟動腳本後，既有直接啟動的 instance 仍應在計畫停機時正常 `stop`、完成備份，再以 `start` 啟動，並確認輸出 `launchMode: "scheduled-task"`。`launchMode: "existing-supervisor"` 只表示沿用當前 instance，不證明它由排程監督。排程重試次數用完、電腦離線或使用者登出仍可能中斷服務。supervisor 日誌會記錄每次程序啟動；run 前置失敗會留下執行階段與錯誤類型，不寫入環境秘密。
+
+## 開機自動啟動（免登入）
+
+2026-11-12 凌晨 Windows Update 重開機後沒有人登入，主機排程和看門狗都沒有跑，網站停到早上登入為止（約 9 小時）。免登入安裝讓兩個排程在沒有人登入時也會執行。在**以系統管理員身分開啟**的 PowerShell 中執行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosting\host.ps1 install-task -Unattended
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosting\watchdog-install.ps1 -Unattended
+```
+
+- 兩個排程仍以同一位使用者、Limited 權限執行，登入類型改為 S4U（工作排程器畫面上的「不論使用者登入與否均執行」加「不要儲存密碼」）。不儲存任何密碼。
+- `DayTradeTycoonHost`：開機後一分鐘啟動，另保留登入觸發作為第二次機會；`IgnoreNew` 和 runtime 鎖確保只有一個 supervisor。
+- `DayTradeTycoonWatchdog`：只有一個每 5 分鐘的觸發條件，重開機後沿用原本的節拍，所以連續兩次檢查一定相隔 5 分鐘。看門狗的判斷規則見 `docs/desk-review-2026-11-08.md` 第 2 節。
+- S4U 的限制：程序在 session 0 執行、沒有視窗，拿不到網路共用的認證，也解不開 DPAPI 保護的個人資料。網站只用 runtime 內的一般檔案和對外連線，不需要這些。
+- 沒有提權時腳本會拒絕並說明原因，不會改動任何排程。已是免登入的排程，再用不帶 `-Unattended` 的安裝指令也會被拒絕，避免不小心改回「登入後才啟動」；真的要改回去，先 `uninstall-task`（看門狗用 `-Uninstall`）再安裝。
+- 重新註冊不會中斷正在執行的 supervisor，它會留在原本的登入工作階段，直到下一次正常 `stop`／`start`。註冊後安排一次計畫內的 `stop`、`start`，確認輸出 `launchMode: "scheduled-task"`、外網 `/api/health` 正常、`logs\watchdog.log` 持續出現 `ok`。
+
+確認目前的安裝方式：
+
+```powershell
+Get-ScheduledTask -TaskName DayTradeTycoonHost, DayTradeTycoonWatchdog | ForEach-Object { $_.TaskName + ' ' + $_.Principal.LogonType }
+```
+
+`S4U` 是免登入，`Interactive` 是登入後才執行。免登入安裝仍然救不了這些情況：電腦沒有開機（停電後要靠 BIOS 的來電自動開機）、網路中斷；另外 Windows 重開機當下 app 仍是被系統直接結束，資料庫沒有確認關閉（11/12 那次重新啟動後健康檢查正常）。富邦錄製等其他排程不受這個設定影響，仍然要登入後才會執行。
 
 ```powershell
 # 停止本服務並移除專用排程，保留資料、tunnel 與 DNS：

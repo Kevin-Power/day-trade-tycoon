@@ -2,7 +2,9 @@ param(
   [Parameter(Position = 0)]
   [ValidateSet('init', 'start', 'stop', 'status', 'backup', 'install-task', 'uninstall-task')]
   [string]$Action = 'status',
-  [string]$RuntimeRoot = (Join-Path $env:USERPROFILE 'YilutekServices\DayTradeTycoon')
+  [string]$RuntimeRoot = (Join-Path $env:USERPROFILE 'YilutekServices\DayTradeTycoon'),
+  # install-task only: start a minute after boot without a logon (S4U, no stored password). Needs an elevated shell.
+  [switch]$Unattended
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +14,7 @@ $runtimePath = [IO.Path]::GetFullPath($RuntimeRoot)
 $nodePath = (Get-Command node.exe -ErrorAction Stop).Source
 $supervisorPath = Join-Path $PSScriptRoot 'supervisor.mjs'
 . (Join-Path $PSScriptRoot 'task-start.ps1')
+. (Join-Path $PSScriptRoot 'task-schedule.ps1')
 
 function Quote-TaskArgument([string]$Value) {
   if ($Value.Contains('"') -or $Value.EndsWith('\')) { throw 'Unsupported quote or trailing slash in task path.' }
@@ -58,8 +61,6 @@ if ($Action -eq 'install-task') {
   $taskArguments = (Quote-TaskArgument $supervisorPath) + ' run --runtime ' + (Quote-TaskArgument $runtimePath)
   $taskAction = New-ScheduledTaskAction -Execute $nodePath -Argument $taskArguments -WorkingDirectory $workspaceRoot
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-  $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
-  $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
   $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval ([TimeSpan]::FromMinutes(1))
   $existingTask = Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
   if ($existingTask) {
@@ -68,9 +69,17 @@ if ($Action -eq 'install-task') {
       throw "Task name $taskName already belongs to another command. Refusing to replace it."
     }
   }
-  Register-ScheduledTask -TaskName $taskName -Description 'DayTradeTycoon local web service and dedicated tunnel. Starts only after this user logs on.' -Action $taskAction -Principal $principal -Trigger $trigger -Settings $settings -Force | Out-Null
-  Write-Output "Installed current-user logon task: $taskName"
-  Write-Output 'This task does not start at boot before login. It has not been started by this command.'
+  $blocker = Get-HostingRegistrationBlocker -Unattended:$Unattended -Elevated (Test-HostingElevated) -ExistingLogonType $(if ($existingTask) { [string]$existingTask.Principal.LogonType } else { '' })
+  if ($blocker) { throw $blocker }
+  $schedule = New-HostingHostSchedule -Identity $identity -Unattended:$Unattended
+  Register-ScheduledTask -TaskName $taskName -Description $schedule.Description -Action $taskAction -Principal $schedule.Principal -Trigger $schedule.Triggers -Settings $settings -Force | Out-Null
+  if ($Unattended) {
+    Write-Output "Installed unattended task: $taskName (starts a minute after boot without a logon; no password is stored)."
+    Write-Output 'A supervisor that is already running stays in its old session until its next stop and start. It has not been started by this command.'
+  } else {
+    Write-Output "Installed current-user logon task: $taskName"
+    Write-Output 'This task does not start at boot before login. It has not been started by this command.'
+  }
   exit 0
 }
 
