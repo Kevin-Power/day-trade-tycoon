@@ -9,8 +9,22 @@ export const REPLAY_SPEEDS = [1, 3, 6] as const satisfies readonly ReplaySpeed[]
  */
 export const REPLAY_DELAY: Record<ReplaySpeed, number> = { 1: 6000, 3: 2000, 6: 1000 };
 
-/** The pace a desk opens with: slow enough that every trade can be read as it lands. */
-export const DEFAULT_REPLAY_SPEED: ReplaySpeed = 1;
+/**
+ * The pace a desk opens with. 3x (two seconds a minute) since 2026-11-14: on the 11/10 class almost every run kept
+ * the opening pace and played about two minutes, which at 1x shows only the first twenty minutes of the morning.
+ */
+export const DEFAULT_REPLAY_SPEED: ReplaySpeed = 3;
+
+/** Fewest and most milliseconds between two desk updates while a minute plays. */
+const FRAME_MS = { min: 33, max: 100 };
+
+/**
+ * How often the desk updates while a minute plays: once a market second when that is no faster than about thirty
+ * times a second, so at 1x and 3x the clock and the line move one real second at a time; 6x moves two.
+ */
+export function replayFrameMs(paceMs: number): number {
+  return Math.min(FRAME_MS.max, Math.max(FRAME_MS.min, paceMs / 60));
+}
 
 /** The server's floor between two minutes of one run; timed here from its answer, never from this device's clock. */
 export const ADVANCE_FLOOR_MS = 1000;
