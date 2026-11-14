@@ -1,0 +1,390 @@
+{
+ "320x568": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 216,
+   "top": 329,
+   "width": 104,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 449,
+   "height": 59,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 329,
+   "height": 261,
+   "shown": 120,
+   "need": 100
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.5
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 8
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 42
+  },
+  "tradeSideways": 0
+ },
+ "360x800": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 252,
+   "top": 334,
+   "width": 108,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 673,
+   "height": 67,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 334,
+   "height": 368,
+   "shown": 339,
+   "need": 240
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.51
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 152
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 274
+  },
+  "tradeSideways": 0
+ },
+ "375x667": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 263,
+   "top": 336,
+   "width": 113,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 540,
+   "height": 67,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 336,
+   "height": 307,
+   "shown": 204,
+   "need": 200
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.51
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 19
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 141
+  },
+  "tradeSideways": 0
+ },
+ "414x896": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 290,
+   "top": 340,
+   "width": 124,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 769,
+   "height": 67,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 340,
+   "height": 412,
+   "shown": 412,
+   "need": 240
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.52
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 248
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 370
+  },
+  "tradeSideways": 0
+ },
+ "430x932": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 302,
+   "top": 341,
+   "width": 128,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 805,
+   "height": 67,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 341,
+   "height": 420,
+   "shown": 420,
+   "need": 240
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.52
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 284
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 406
+  },
+  "tradeSideways": 0
+ },
+ "390x844-senior": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": null,
+  "tradeBar": {
+   "top": 713,
+   "height": 75,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 521,
+   "height": 388,
+   "shown": 192,
+   "need": 160
+  },
+  "alertHeight": 31,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 124,
+   "miniHeight": 100,
+   "miniShare": 0.52
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 20
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 119
+  },
+  "tradeSideways": 0
+ },
+ "390x844": {
+  "around": {
+   "themeColors": [
+    "#0e1218"
+   ],
+   "page": "rgb(11, 14, 19)",
+   "behind": [
+    "rgb(11, 14, 19)"
+   ]
+  },
+  "sideBook": {
+   "left": 273,
+   "top": 338,
+   "width": 117,
+   "levels": 10
+  },
+  "tradeBar": {
+   "top": 717,
+   "height": 67,
+   "aboveTabs": 0
+  },
+  "chart": {
+   "top": 338,
+   "height": 388,
+   "shown": 379,
+   "need": 240
+  },
+  "alertHeight": 27,
+  "sideways": 0,
+  "smallTargets": [],
+  "card": {
+   "height": 110,
+   "miniHeight": 88,
+   "miniShare": 0.52
+  },
+  "watchSideways": 0,
+  "buy": {
+   "onTrade": true,
+   "ticketSide": "buy",
+   "market": "true",
+   "usable": true,
+   "belowDock": 196
+  },
+  "sell": {
+   "onTrade": true,
+   "ticketSide": "sell",
+   "market": "true",
+   "usable": false,
+   "belowDock": 318
+  },
+  "tradeSideways": 0,
+  "scale": {
+   "opens": "放大",
+   "band": "0.02",
+   "fixed": "0.1",
+   "afterReload": "江波"
+  },
+  "waiting": "委託中 · 買進 台積電 1 張 市價已累計 0／1 張",
+  "afterSend": "行情",
+  "sent": "委託成功 → 成交",
+  "notice": "成交買進 台積電 1 張 @ 1490 · 庫存 3 張 成本 1471.67",
+  "dockProfit": "+36,225",
+  "holding": "庫存 3 張 成本 1471.67 +21,225",
+  "sellButton": "賣出 全部 3 張",
+  "levels": [
+   "成本 1471.67"
+  ]
+ },
+ "manual": {
+  "themeColors": [
+   "#f5f7fb"
+  ],
+  "page": "rgb(245, 247, 251)",
+  "behind": [
+   "rgb(245, 247, 251)"
+  ]
+ }
+}
+FAILURES:
+320x568: the first card's 江波圖 was not drawn
+375x667: the first card's 江波圖 was not drawn
+390x844-senior: the first card's 江波圖 was not drawn

@@ -14,7 +14,8 @@
 // Starts its own run (the hot five and the thinnest cheap stock of the newest day), so run it where the seed does
 // not matter afterwards. Runs in chromium (the default) or webkit (Safari's engine).
 // Usage: node scripts/qa/desk-lots.mjs <baseUrl> <label> [chromium|webkit]
-import { chromium, webkit } from "playwright";
+import { chromium } from "playwright";
+import { launchWebKit } from "./webkit-launch.mjs";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -217,7 +218,7 @@ async function openDesk(page, where) {
 
 const browser =
   engineName === "webkit"
-    ? await webkit.launch()
+    ? await launchWebKit()
     : await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 results.engine = engineName;
 for (const c of CASES) {

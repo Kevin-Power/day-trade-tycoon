@@ -1,0 +1,26 @@
+{
+  "engine": "webkit",
+  "results": {
+    "desktop-lesson": {
+      "text": "10/27 早盤",
+      "light": 0.055,
+      "dark": 0.933
+    },
+    "desktop-chart": {
+      "text": "2330 台積電",
+      "light": 0.042,
+      "dark": 0.929
+    },
+    "desktop-ticket": {
+      "text": "2330 台積電",
+      "light": 0.059,
+      "dark": 0.907
+    },
+    "phone-ticket": {
+      "text": "2330 台積電",
+      "light": 0.048,
+      "dark": 0.919
+    }
+  }
+}
+Native controls on the dark desk (webkit): all checks pass.

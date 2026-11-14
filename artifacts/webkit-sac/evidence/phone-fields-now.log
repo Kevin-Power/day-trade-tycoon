@@ -1,0 +1,266 @@
+{
+ "engine": "webkit",
+ "results": {
+  "iphone-hovered-price": {
+   "style": "none",
+   "width": "3px"
+  },
+  "iphone": [
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "下單"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "下單"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "復盤"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "復盤"
+   },
+   {
+    "field": "這一輪有沒有依計畫等待？觀察或操作後，我想調整哪",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "教材"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "教材"
+   },
+   {
+    "field": "教材交易日10/27 早盤10/22 早盤10/",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "練習主題第 1 課 · 第一筆有計畫的委託第 2",
+    "fontSize": 16,
+    "where": "教材"
+   }
+  ],
+  "iphone-senior": [
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 22,
+    "where": "下單"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 22,
+    "where": "下單"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 22,
+    "where": "復盤"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 22,
+    "where": "復盤"
+   },
+   {
+    "field": "這一輪有沒有依計畫等待？觀察或操作後，我想調整哪",
+    "fontSize": 22,
+    "where": "復盤"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 22,
+    "where": "教材"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 22,
+    "where": "教材"
+   },
+   {
+    "field": "教材交易日10/27 早盤10/22 早盤10/",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "練習主題第 1 課 · 第一筆有計畫的委託第 2",
+    "fontSize": 16,
+    "where": "教材"
+   }
+  ],
+  "ipad": [
+   {
+    "field": "教材交易日",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "選擇股票",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "下單"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "下單"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "下單"
+   },
+   {
+    "field": "教材交易日",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "選擇股票",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "復盤"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "復盤"
+   },
+   {
+    "field": "這一輪有沒有依計畫等待？觀察或操作後，我想調整哪",
+    "fontSize": 16,
+    "where": "復盤"
+   },
+   {
+    "field": "教材交易日",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "選擇股票",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "每筆張數",
+    "fontSize": 18,
+    "where": "教材"
+   },
+   {
+    "field": "下單商品",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託價格",
+    "fontSize": 16,
+    "where": "教材"
+   },
+   {
+    "field": "委託張數",
+    "fontSize": 18,
+    "where": "教材"
+   },
+   {
+    "field": "練習主題第 1 課 · 第一筆有計畫的委託第 2",
+    "fontSize": 16,
+    "where": "教材"
+   }
+  ]
+ }
+}
+Phone and tablet fields are 16px or more (webkit): all checks pass.

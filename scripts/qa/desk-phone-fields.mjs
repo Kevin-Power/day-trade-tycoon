@@ -4,7 +4,8 @@
 // On the iPhone, which reports no hover, a 五檔 price must not take the mouse-hover outline: iOS turns a tap into a
 // hover that stays on what was tapped. Runs in chromium or webkit (Safari's engine).
 // Usage: node scripts/qa/desk-phone-fields.mjs <baseUrl> <label> [chromium|webkit]
-import { chromium, devices, webkit } from "playwright";
+import { chromium, devices } from "playwright";
+import { launchWebKit } from "./webkit-launch.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -15,7 +16,7 @@ const results = {};
 const failures = [];
 const browser =
   engineName === "webkit"
-    ? await webkit.launch()
+    ? await launchWebKit()
     : await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 
 // Visible text fields and menus (not buttons, ticks or switches), with their font size.

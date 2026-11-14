@@ -1,0 +1,33 @@
+2026-11-14 15:35:31 raf=64 st=66 mc=34 idleMs=491500 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1
+2026-11-14 15:36:36 raf=63 st=64 mc=33 idleMs=556500 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1
+2026-11-14 15:37:41 raf=63 st=66 mc=34 idleMs=621593 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1
+2026-11-14 15:38:46 raf=64 st=65 mc=34 idleMs=686656 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1
+2026-11-14 15:39:51 raf=64 st=66 mc=33 idleMs=751734 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1
+2026-11-14 15:40:56 raf=64 st=66 mc=33 idleMs=816765 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:42:01 raf=64 st=66 mc=33 idleMs=881796 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:43:06 raf=63 st=66 mc=33 idleMs=946859 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:44:11 raf=64 st=66 mc=33 idleMs=1011921 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:45:16 raf=64 st=66 mc=33 idleMs=1077015 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:46:21 raf=64 st=66 mc=33 idleMs=1142031 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:47:26 raf=64 st=66 mc=34 idleMs=1207093 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:48:32 raf=62 st=65 mc=33 idleMs=1272156 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:49:37 raf=64 st=65 mc=34 idleMs=1337218 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:50:42 raf=64 st=66 mc=33 idleMs=1402265 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:51:47 raf=64 st=66 mc=33 idleMs=1467343 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:52:52 raf=64 st=66 mc=33 idleMs=1532390 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:53:57 raf=63 st=66 mc=34 idleMs=1597453 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 monitorPower=1 userPresence=0 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:55:02 raf=63 st=65 mc=34 idleMs=1662484 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:56:07 raf=64 st=66 mc=33 idleMs=1727500 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:57:12 raf=64 st=66 mc=33 idleMs=1792531 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:58:17 raf=63 st=65 mc=33 idleMs=1857531 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=claude fullscreen=[TextInputHost,explorer]
+2026-11-14 15:59:22 raf=63 st=66 mc=33 idleMs=1922562 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:00:27 raf=64 st=66 mc=34 idleMs=1987750 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:01:32 raf=63 st=65 mc=34 idleMs=2052765 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:02:37 raf=63 st=65 mc=33 idleMs=2117828 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:03:42 raf=63 st=65 mc=33 idleMs=2182875 inputDesktop=yes consoleDisplay=1 monitorPower=1 userPresence=0 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:04:47 raf=62 st=64 mc=33 idleMs=2247906 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:05:52 raf=64 st=66 mc=33 idleMs=2312937 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 userPresence=0 monitorPower=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:06:57 raf=64 st=65 mc=33 idleMs=2377953 inputDesktop=yes consoleDisplay=1 sessionDisplay=1 monitorPower=1 userPresence=0 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:08:02 raf=64 st=65 mc=33 idleMs=2442968 inputDesktop=yes consoleDisplay=1 userPresence=0 sessionDisplay=1 monitorPower=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:09:07 raf=64 st=66 mc=33 idleMs=2508156 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]
+2026-11-14 16:10:13 raf=63 st=66 mc=33 idleMs=2573796 inputDesktop=yes consoleDisplay=1 userPresence=0 monitorPower=1 sessionDisplay=1 fg=WindowsTerminal fullscreen=[TextInputHost,explorer]

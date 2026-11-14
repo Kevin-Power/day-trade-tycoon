@@ -1,0 +1,8 @@
+{
+ "engine": "webkit",
+ "results": {}
+}
+FAILURES:
+iphone: locator.click: Timeout 4000ms exceeded.
+iphone-senior: locator.click: Timeout 4000ms exceeded.
+ipad: locator.click: Timeout 4000ms exceeded.
