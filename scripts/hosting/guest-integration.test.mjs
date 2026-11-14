@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
 import { randomBytes, randomUUID, scryptSync } from 'node:crypto';
-import { access, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { fromCrossJSON, toJSONAsync } from 'seroval';
 import { defaultSerovalPlugins } from '@tanstack/router-core';
 import { FIXTURE, writeMarketFixture } from '../qa/make-market-fixture.mjs';
+import { classPassTokenHash } from './class-pass.mjs';
 
 const entrySetting = process.env.CLASSROOM_TEST_RELEASE;
 const here = dirname(fileURLToPath(import.meta.url));
@@ -140,6 +141,30 @@ test('real HTTP guest flow: gate-only guest accounts, start-to-consent, practice
     assert.equal(initial.status, 200); assert.equal(initial.body.state, null);
     t.diagnostic('guest accounts: refused without the gate, named 訪客, one per browser, can read the lesson');
 
+    stage = 'a class pass opens the classroom until it closes';
+    // 2026-11-14: the teacher's QR link. The pass file sits beside the database; the app reads it on each check.
+    const passToken = randomBytes(18).toString('base64url');
+    const closedToken = randomBytes(18).toString('base64url');
+    const passCloses = Date.now() + 2 * 3_600_000;
+    await writeFile(join(runtime, 'class-passes.json'), JSON.stringify({ passes: [
+      { id: 'today', label: 'test class', tokenHash: classPassTokenHash(passToken), expiresAt: new Date(passCloses).toISOString() },
+      { id: 'past', label: 'test class', tokenHash: classPassTokenHash(closedToken), expiresAt: new Date(Date.now() - 1000).toISOString() },
+    ] }));
+    const passJar = newJar();
+    const opened = await request('/api/gate', { method: 'POST', data: { pass: passToken }, jar: passJar });
+    assert.equal(opened.status, 200);
+    const passAge = Number(/Max-Age=(\d+)/.exec(opened.headers.getSetCookie().join(';'))?.[1]);
+    assert.ok(passAge > 7_000 && passAge <= 7_200, `the entry closes with the pass (Max-Age ${passAge})`);
+    assert.equal((await request('/api/gate', { jar: passJar })).body.ok, true);
+    assert.equal((await request('/api/auth/sign-in/anonymous', { method: 'POST', data: {}, jar: passJar })).status, 200);
+    const closedPass = await request('/api/gate', { method: 'POST', data: { pass: closedToken }, jar: newJar() });
+    assert.equal(closedPass.status, 401); assert.equal(closedPass.body.pass, 'expired'); assert.match(closedPass.body.reason, /已經關閉/);
+    assert.equal(closedPass.headers.getSetCookie().length, 0);
+    const unknownPass = await request('/api/gate', { method: 'POST', data: { pass: randomBytes(18).toString('base64url') }, jar: newJar() });
+    assert.equal(unknownPass.status, 401); assert.equal(unknownPass.body.pass, 'invalid');
+    assert.equal((await request(`/join/${passToken}?openExternalBrowser=1`)).status, 200);
+    t.diagnostic('class pass: opens the classroom with an entry that closes with it; a closed or unknown pass is refused with its reason; /join/<pass> serves the page');
+
     stage = 'a guest\'s picker never uses the list';
     const picker = initial.body.picker;
     assert.equal(picker.lessonId, 'fubon-20261027-am');
@@ -217,7 +242,7 @@ test('real HTTP guest flow: gate-only guest accounts, start-to-consent, practice
     }
     assert.equal(LIST_WORDS.test(JSON.stringify(memberPicker.note)), true, 'the same words are in a member\'s picker');
 
-    for (const value of [password, gateCode, secret, ...jars.flatMap(jar => [...jar.values()])])
+    for (const value of [password, gateCode, secret, passToken, closedToken, ...jars.flatMap(jar => [...jar.values()])])
       assert.equal(logs.includes(value), false, 'Generated credentials must not appear in app logs');
   } catch (error) { t.diagnostic('Failure stage: ' + stage); throw error; }
   finally {

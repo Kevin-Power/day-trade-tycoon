@@ -41,13 +41,16 @@ export function checkGateSession(input: Request | Headers, now = Date.now()): bo
 export function requireGateSession(input: Request | Headers): void {
   if (!checkGateSession(input)) throw new GateRequiredError();
 }
-export function issueGateCookie(now = Date.now()): string {
+/** `until` (ms) ends the entry earlier than the usual 8 hours: a class pass's entry closes when the pass does. */
+export function issueGateCookie(now = Date.now(), until?: number): string {
   const cfg = config();
   if (!isGateHash(cfg.hash)) throw new Error("CLASSROOM_GATE_PASSWORD_HASH is missing or invalid");
-  const body = Buffer.from(JSON.stringify({ v: 1, exp: now + MAX_AGE_SECONDS * 1000,
+  const exp = until === undefined ? now + MAX_AGE_SECONDS * 1000 : Math.min(now + MAX_AGE_SECONDS * 1000, until);
+  const maxAge = Math.max(1, Math.floor((exp - now) / 1000));
+  const body = Buffer.from(JSON.stringify({ v: 1, exp,
     nonce: randomBytes(16).toString("hex"), gate: fingerprint(cfg.hash) })).toString("base64url");
   return cfg.cookieName + "=" + body + "." + signature(body, cfg.secret) +
-    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + MAX_AGE_SECONDS + (cfg.secure ? "; Secure" : "");
+    "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + maxAge + (cfg.secure ? "; Secure" : "");
 }
 export function clearGateCookie(): string {
   const cfg = config();

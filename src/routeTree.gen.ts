@@ -26,6 +26,7 @@ import { Route as ApiGateRouteImport } from './routes/api/gate'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMorningRouteImport } from './routes/api/morning'
 import { Route as ApiTapeRouteImport } from './routes/api/tape'
+import { Route as JoinPassRouteImport } from './routes/join.$pass'
 import { Route as TeacherReviewIdRouteImport } from './routes/teacher-review.$id'
 import { Route as ApiAdminSetupRouteImport } from './routes/api/admin/setup'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -118,6 +119,11 @@ const ApiTapeRoute = ApiTapeRouteImport.update({
   path: '/api/tape',
   getParentRoute: () => rootRouteImport,
 } as any)
+const JoinPassRoute = JoinPassRouteImport.update({
+  id: '/join/$pass',
+  path: '/join/$pass',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TeacherReviewIdRoute = TeacherReviewIdRouteImport.update({
   id: '/teacher-review/$id',
   path: '/teacher-review/$id',
@@ -167,6 +173,7 @@ export interface FileRoutesByFullPath {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -192,6 +199,7 @@ export interface FileRoutesByTo {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -218,6 +226,7 @@ export interface FileRoutesById {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -245,6 +254,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
@@ -270,6 +280,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
@@ -295,6 +306,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
@@ -321,6 +333,7 @@ export interface RootRouteChildren {
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMorningRoute: typeof ApiMorningRoute
   ApiTapeRoute: typeof ApiTapeRoute
+  JoinPassRoute: typeof JoinPassRoute
   TeacherReviewIdRoute: typeof TeacherReviewIdRoute
   ApiAdminSetupRoute: typeof ApiAdminSetupRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -450,6 +463,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTapeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/join/$pass': {
+      id: '/join/$pass'
+      path: '/join/$pass'
+      fullPath: '/join/$pass'
+      preLoaderRoute: typeof JoinPassRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/teacher-review/$id': {
       id: '/teacher-review/$id'
       path: '/teacher-review/$id'
@@ -513,6 +533,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHealthRoute: ApiHealthRoute,
   ApiMorningRoute: ApiMorningRoute,
   ApiTapeRoute: ApiTapeRoute,
+  JoinPassRoute: JoinPassRoute,
   TeacherReviewIdRoute: TeacherReviewIdRoute,
   ApiAdminSetupRoute: ApiAdminSetupRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

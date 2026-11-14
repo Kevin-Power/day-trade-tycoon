@@ -2,6 +2,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { checkGateSession, clearGateCookie, gateConfigured, isAllowedGateOrigin, issueGateCookie } from "@/lib/gate/session.server";
 import { verifyGatePassword } from "@/lib/gate/password.server";
 import { GateRateLimiter, gateRateKey } from "@/lib/gate/rate-limit.server";
+import { checkClassPass } from "@/lib/gate/class-pass.server";
+import { CLASS_PASS_CLOSED, CLASS_PASS_INVALID } from "@/lib/gate/class-pass-copy";
 
 const limiter = new GateRateLimiter();
 const globalLimiter = new GateRateLimiter(300, 60_000, 1);
@@ -25,6 +27,7 @@ export const Route = createFileRoute("/api/gate")({
       if (Number(request.headers.get("content-length") || "0") > 2048)
         return reply({ ok: false, reason: "輸入內容過長" }, 413);
       let password: unknown;
+      let pass: unknown;
       try {
         const reader = request.body?.getReader();
         if (!reader) return reply({ ok: false, reason: "請輸入入場密碼" }, 400);
@@ -37,8 +40,18 @@ export const Route = createFileRoute("/api/gate")({
           if (size > 2048) { await reader.cancel(); return reply({ ok: false, reason: "輸入內容過長" }, 413); }
           chunks.push(item.value);
         }
-        password = JSON.parse(Buffer.concat(chunks).toString("utf8")).password;
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        password = body?.password;
+        pass = body?.pass;
       } catch { return reply({ ok: false, reason: "請輸入入場密碼" }, 400); }
+      // A class pass (the teacher's QR link) opens the classroom in place of the code, until the pass closes.
+      if (pass !== undefined) {
+        const checked = checkClassPass(pass);
+        if (!checked.ok)
+          return reply({ ok: false, reason: checked.reason === "expired" ? CLASS_PASS_CLOSED : CLASS_PASS_INVALID, pass: checked.reason }, 401);
+        limiter.clear(key);
+        return reply({ ok: true }, 200, { "set-cookie": issueGateCookie(Date.now(), checked.pass.expiresAt) });
+      }
       if (typeof password !== "string" || !password.trim() || password.length > 256)
         return reply({ ok: false, reason: "請輸入有效的入場密碼" }, 400);
       verifying++;
