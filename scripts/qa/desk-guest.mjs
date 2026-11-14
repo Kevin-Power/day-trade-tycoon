@@ -155,6 +155,17 @@ for (const item of cases) {
     if (await page.locator(".td-coach").count()) fail("coach shows again after it was finished");
     if (!(await page.getByText("目前是訪客").isVisible())) fail("guest banner missing");
     if (!(await page.getByRole("radiogroup", { name: "文字大小" }).first().isVisible())) fail("text size switch missing on the desk");
+    // 2026-11-14: learners used 換人練習 to start over, which threw their practice away. 重來一局 sits beside it, and
+    // 換人練習 asks first and says the practice on this phone is lost.
+    const banner = page.locator(".td-guest");
+    if (!(await banner.getByRole("button", { name: "重來一局" }).isVisible())) fail("重來一局 missing from the guest banner");
+    await banner.getByRole("button", { name: "換人練習" }).click();
+    const ask = banner.getByRole("alertdialog", { name: "確定換人練習" });
+    if (!(await ask.isVisible())) fail("換人練習 does not ask first");
+    else if (!(await ask.getByText("這支手機上目前的練習都不會保存").isVisible())) fail("換人練習's question does not say the practice is lost");
+    await page.screenshot({ path: `${out}${item.name}-switch-ask.png` });
+    await banner.getByRole("button", { name: "取消" }).click();
+    if (!(await banner.getByRole("button", { name: "換人練習" }).isVisible())) fail("取消 did not bring 換人練習 back");
     await check("desk");
     // The guest reminder must not push the chart below its floors or make a desktop page scroll (spec 4.1).
     if (item.width >= 1200) {
@@ -185,7 +196,20 @@ for (const item of cases) {
     }
 
     await page.getByRole("button", { name: "復盤", exact: true }).click();
-    await page.locator("textarea").last().fill("第一次練習，先看懂畫面。");
+    // One-tap 復盤 (2026-11-14): a 突破前高 round offers 突破前高 sentences; two taps write both, once each.
+    const quick = page.getByRole("group", { name: "點一句帶入，可以再自己改：" });
+    await quick.getByRole("button", { name: "有等到過前高才買" }).click();
+    await quick.getByRole("button", { name: "過前高時有看內外盤和五檔" }).click();
+    await quick.getByRole("button", { name: "有等到過前高才買" }).click();
+    const written = await page.locator("textarea").last().inputValue();
+    if (written !== "有等到過前高才買；過前高時有看內外盤和五檔") fail(`one-tap 復盤 wrote 「${written}」`);
+    if ((await quick.getByRole("button", { name: "有等到過前高才買" }).getAttribute("aria-pressed")) !== "true")
+      fail("a tapped 復盤 sentence does not read as chosen");
+    const tooSmall = await quick.getByRole("button").evaluateAll((buttons) =>
+      buttons.filter((button) => button.getBoundingClientRect().height < 44).map((button) => button.textContent),
+    );
+    if (tooSmall.length) fail(`one-tap 復盤 sentences below 44px: ${tooSmall.join(" | ")}`);
+    await page.screenshot({ path: `${out}${item.name}-quick-review.png` });
     await page.getByRole("button", { name: "保存復盤，完成這一輪" }).click();
     const save = page.getByRole("heading", { name: "申請帳號，保存這次的練習" });
     await save.waitFor({ timeout: 15000 });

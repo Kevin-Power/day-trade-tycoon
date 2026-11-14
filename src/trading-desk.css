@@ -992,6 +992,12 @@ html:has(.trading-desk) #app {
 .trading-desk[data-layout="senior"] :is(.td-abandon, .td-abandon-confirm .td-button) {
   min-height: 56px;
 }
+/* 復盤's one-tap sentences (2026-11-14): a sentence already in the box reads as chosen. */
+.trading-desk .td-quick-review[aria-pressed="true"] {
+  color: #ffffff;
+  background: var(--td-select-bg);
+  border-color: var(--td-select-line);
+}
 .trading-desk .td-review-abandon {
   margin-top: 16px;
   padding-top: 12px;
