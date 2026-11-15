@@ -576,6 +576,11 @@ function MorningLesson({
     session && !newPlan ? session.plan.exerciseId : selectedExercise,
   );
   const atCheckpoint = cursor === 60 && !extended && !completed;
+  // 11/10 class: one run in five stopped at its first minute without 播放 ever pressed; until it is, 播放 pulses and a
+  // line says to press it (2026-11-15).
+  const nudgePlay = Boolean(
+    session && !showPlan && !retired && !completed && !auto && cursor <= 1 && !coachOpen && !atCheckpoint,
+  );
   const atEnd = Boolean(catalog && cursor >= catalog.maxCursor);
   const nextAdvanceAt = session?.nextAdvanceAt ?? 0;
   const canAdvance = Boolean(
@@ -855,6 +860,8 @@ function MorningLesson({
     fromTradeBar = false,
   ) {
     if (!session || session.revision !== revision) return false;
+    // At the 10:00 stop an order could only fill once the learner extends; the ticket and trade bar say so.
+    if (atCheckpoint) return false;
     if (!fromTradeBar) setAuto(false);
     // The answer is about the account as the server has it: the desk shows that one from here on.
     setActed((count) => count + 1);
@@ -1033,6 +1040,7 @@ function MorningLesson({
       busy={Boolean(busy || error || notice)}
       sending={busy === "order"}
       atEnd={atEnd && !showPlan}
+      checkpoint={atCheckpoint && !showPlan}
       canAdvance={canAdvance && !showPlan && !error && !notice}
       onSelect={setSelected}
       onPrepare={() => setPlanOpen(true)}
@@ -1259,6 +1267,7 @@ function MorningLesson({
             playDisabled={
               Boolean(busy) || atCheckpoint || atEnd || completed || Boolean(error || notice)
             }
+            nudgePlay={nudgePlay}
             canAdvance={canAdvance && !error && !notice}
             reviewDisabled={Boolean(busy) || completed}
             resourcesOpen={resourcesOpen}
@@ -1306,6 +1315,11 @@ function MorningLesson({
           >
             {linkNotice && (
               <LinkNoticeBanner notice={linkNotice} onDismiss={() => setLinkNotice(null)} />
+            )}
+            {nudgePlay && (
+              <p className="td-nudge" role="status">
+                <span>開始</span>按上方「播放」，行情會一分鐘一分鐘走
+              </p>
             )}
             {guest && (
               <GuestBanner
@@ -1508,6 +1522,8 @@ function MorningLesson({
                           lots={barLots}
                           onLots={setBarLots}
                           atEnd={atEnd}
+                          checkpoint={atCheckpoint}
+                          playing={auto}
                           busy={Boolean(busy || error || notice)}
                           onOrder={(side, lots, revision) => order(side, lots, revision, undefined, true)}
                           onCancel={cancel}

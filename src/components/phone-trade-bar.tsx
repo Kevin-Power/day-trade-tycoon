@@ -16,6 +16,7 @@ const MISSED_MS = 4000;
  * learner's order waits, its progress and 撤回 take their place. The 下單 tab keeps the full ticket (限價, any lots).
  * A tap just after the row changed under the finger is ignored, and 撤回 sits where 「－」 is (a repeated tap there
  * does no harm), so a double tap never confirms a large buy, sells the holding or withdraws an order.
+ * At the 10:00 stop both buttons say so (2026-11-15); a waiting order on a paused desk says to press 播放.
  */
 export function PhoneTradeBar({
   catalog,
@@ -25,6 +26,8 @@ export function PhoneTradeBar({
   lots,
   onLots,
   atEnd,
+  checkpoint,
+  playing,
   busy,
   onOrder,
   onCancel,
@@ -37,6 +40,9 @@ export function PhoneTradeBar({
   lots: number;
   onLots: (lots: number) => void;
   atEnd: boolean;
+  /** The replay stopped at 10:00 and was not extended. */
+  checkpoint: boolean;
+  playing: boolean;
   busy: boolean;
   onOrder: (side: "buy" | "sell", lots: number, revision: number) => Promise<boolean>;
   onCancel: (id: string) => Promise<void>;
@@ -65,6 +71,8 @@ export function PhoneTradeBar({
     reference: referencePrice(session, code, catalog.symbols.find((symbol) => symbol.code === code)?.previousClose),
     serverReference,
     atEnd,
+    checkpoint,
+    playing,
     busy: busy || sending !== null,
     sending,
     missed,
@@ -96,7 +104,7 @@ export function PhoneTradeBar({
 
   if (view.kind === "waiting")
     return (
-      <div className="td-tradebar" data-state="waiting" role="group" aria-label="快速下單">
+      <div className="td-tradebar" data-state="waiting" data-coach="tradebar" role="group" aria-label="快速下單">
         <button
           type="button"
           className="td-tradebar-cancel"
@@ -109,7 +117,13 @@ export function PhoneTradeBar({
         </button>
         <p className="td-tradebar-wait" role="status">
           <strong>{view.text}</strong>
-          <span>{view.progress}</span>
+          {view.hint ? (
+            <span data-hint title={view.progress}>
+              {view.hint}
+            </span>
+          ) : (
+            <span>{view.progress}</span>
+          )}
         </p>
       </div>
     );
@@ -140,6 +154,7 @@ export function PhoneTradeBar({
       <button
         type="button"
         className="td-tradebar-buy"
+        data-coach="tradebar"
         data-armed={armed || undefined}
         disabled={!view.buy.enabled}
         onClick={() => {

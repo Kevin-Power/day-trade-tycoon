@@ -25,6 +25,13 @@ export type PhoneTradeInput = {
    */
   serverReference: number | null;
   atEnd: boolean;
+  /**
+   * The replay stopped at 10:00 and was not extended: no order can fill until the learner chooses 延伸觀察 (2026-11-15,
+   * the 11/10 class's waiting buys were mostly sent there and never filled).
+   */
+  checkpoint?: boolean;
+  /** The replay is playing; a waiting order fills only as minutes go on, so a paused desk says to press 播放. */
+  playing?: boolean;
   /** A request is out, or an error or notice waits above the desk. */
   busy: boolean;
   /** Which button's order is being sent. */
@@ -45,7 +52,14 @@ export function tapAllowed(changedAt: number | null, now: number): boolean {
 
 export type PhoneTradeButton = { enabled: boolean; label: string; sub: string };
 export type PhoneTradeView =
-  | { kind: "waiting"; orderId: string; text: string; progress: string }
+  | {
+      kind: "waiting";
+      orderId: string;
+      text: string;
+      progress: string;
+      /** What it takes for the order to fill, when the replay is not going on (shown in the progress's place). */
+      hint?: string;
+    }
   | {
       kind: "ready";
       /** `arm`: the tap only asks for a second one (a large buy). */
@@ -56,8 +70,14 @@ export type PhoneTradeView =
 
 export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
   const { session, code, names, lots, reference, serverReference, atEnd, busy, sending, missed, armed } = input;
+  const checkpoint = Boolean(input.checkpoint) && !atEnd && !session.completed;
   const waiting = session.orders.find((order) => order.status === "pending" && !order.auto);
-  if (waiting)
+  if (waiting) {
+    const hint = checkpoint
+      ? "10:00 已停，延伸觀察才會再成交"
+      : input.playing === false && !atEnd && !session.completed
+        ? `按「播放」，下一分鐘有成交才會${waiting.side === "buy" ? "買到" : "賣出"}`
+        : undefined;
     return {
       kind: "waiting",
       orderId: waiting.id,
@@ -65,18 +85,20 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
         waiting.limitPrice === undefined ? "市價" : `限價 ${formatPrice(waiting.limitPrice)}`
       }`,
       progress: lotProgress(waiting),
+      ...(hint ? { hint } : {}),
     };
+  }
   const holdingLots = (session.positions.find((position) => position.code === code)?.shares ?? 0) / 1000;
   const exiting = session.orders.find((order) => order.status === "pending" && order.auto && order.code === code);
   const closed = atEnd || session.completed;
-  const open = !closed && session.cursor >= 1;
+  const open = !closed && !checkpoint && session.cursor >= 1;
   const price =
     reference === null ? serverReference : serverReference === null ? reference : Math.max(reference, serverReference);
   const amount = price === null ? null : price * lots * 1000;
   const sellLots = Math.min(holdingLots, MAX_LOTS);
   const short = exceedsCash({ side: "buy", amount, availableCash: session.cash });
   const large = isLargeOrder({ side: "buy", amount, availableCash: session.cash });
-  const shut = closed ? "已收盤" : !open ? "第一分鐘後" : null;
+  const shut = closed ? "已收盤" : checkpoint ? "10:00 暫停" : !open ? "第一分鐘後" : null;
 
   const buy: PhoneTradeButton & { tap: "send" | "arm" } = {
     enabled: open && !busy && !exiting && !short,

@@ -19,6 +19,7 @@ import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeacherRouteImport } from './routes/teacher'
 import { Route as TryRouteImport } from './routes/try'
+import { Route as ApiClientErrorRouteImport } from './routes/api/client-error'
 import { Route as ApiCourseInquiriesRouteImport } from './routes/api/course-inquiries'
 import { Route as ApiDailyRouteImport } from './routes/api/daily'
 import { Route as ApiDisciplineRouteImport } from './routes/api/discipline'
@@ -82,6 +83,11 @@ const TeacherRoute = TeacherRouteImport.update({
 const TryRoute = TryRouteImport.update({
   id: '/try',
   path: '/try',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiClientErrorRoute = ApiClientErrorRouteImport.update({
+  id: '/api/client-error',
+  path: '/api/client-error',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiCourseInquiriesRoute = ApiCourseInquiriesRouteImport.update({
@@ -166,6 +172,7 @@ export interface FileRoutesByFullPath {
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
+  '/api/client-error': typeof ApiClientErrorRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -192,6 +199,7 @@ export interface FileRoutesByTo {
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
+  '/api/client-error': typeof ApiClientErrorRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -219,6 +227,7 @@ export interface FileRoutesById {
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
+  '/api/client-error': typeof ApiClientErrorRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -247,6 +256,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/teacher'
     | '/try'
+    | '/api/client-error'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -273,6 +283,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/teacher'
     | '/try'
+    | '/api/client-error'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -299,6 +310,7 @@ export interface FileRouteTypes {
     | '/setup'
     | '/teacher'
     | '/try'
+    | '/api/client-error'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -326,6 +338,7 @@ export interface RootRouteChildren {
   SetupRoute: typeof SetupRoute
   TeacherRoute: typeof TeacherRoute
   TryRoute: typeof TryRoute
+  ApiClientErrorRoute: typeof ApiClientErrorRoute
   ApiCourseInquiriesRoute: typeof ApiCourseInquiriesRoute
   ApiDailyRoute: typeof ApiDailyRoute
   ApiDisciplineRoute: typeof ApiDisciplineRoute
@@ -412,6 +425,13 @@ declare module '@tanstack/react-router' {
       path: '/try'
       fullPath: '/try'
       preLoaderRoute: typeof TryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/client-error': {
+      id: '/api/client-error'
+      path: '/api/client-error'
+      fullPath: '/api/client-error'
+      preLoaderRoute: typeof ApiClientErrorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/course-inquiries': {
@@ -526,6 +546,7 @@ const rootRouteChildren: RootRouteChildren = {
   SetupRoute: SetupRoute,
   TeacherRoute: TeacherRoute,
   TryRoute: TryRoute,
+  ApiClientErrorRoute: ApiClientErrorRoute,
   ApiCourseInquiriesRoute: ApiCourseInquiriesRoute,
   ApiDailyRoute: ApiDailyRoute,
   ApiDisciplineRoute: ApiDisciplineRoute,

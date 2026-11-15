@@ -1,8 +1,10 @@
+import { useEffect } from "react";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { GateProvider } from "@/lib/gate/context";
 import { DisplayPreferencesEffect } from "@/components/display-controls";
 import { PwaEffect } from "@/components/pwa-effect";
+import { installClientErrorReporter } from "@/lib/client-errors";
 import appCss from "../styles.css?url";
 // The same files styles.css loads, so a preload is used instead of fetched twice.
 import plexMono400 from "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2?url";
@@ -10,6 +12,12 @@ import plexMono500 from "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500
 import plexMono600 from "@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-600-normal.woff2?url";
 
 const APP_NAME = "當沖大富翁";
+
+/** Sends browser errors to the classroom's error log (src/lib/client-errors.ts). */
+function ClientErrorEffect() {
+  useEffect(() => installClientErrorReporter(), []);
+  return null;
+}
 
 export const Route = createRootRoute({
   head: () => ({
@@ -49,6 +57,7 @@ export const Route = createRootRoute({
       <body className="antialiased">
         <DisplayPreferencesEffect />
         <PwaEffect />
+        <ClientErrorEffect />
         <AuthProvider>
           <GateProvider>
             <Outlet />
