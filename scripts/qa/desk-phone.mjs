@@ -234,7 +234,8 @@ for (const [width, height, senior] of sizes) {
       await waiting.waitFor({ timeout: 8000 }).catch(() => {});
       const waitingText = ((await waiting.textContent().catch(() => "")) ?? "").replace(/\s+/g, " ").trim();
       result.waiting = waitingText;
-      if (!/^委託中 · 買進 .+ 1 張 市價 ?已累計 0／1 張$/.test(waitingText)) fail(`the trade bar's waiting order reads 「${waitingText}」`);
+      // The desk is paused here, so the second line says what makes it fill (2026-11-15); playing, it counts lots.
+      if (!/^委託中 · 買進 .+ 1 張 市價 ?(已累計 0／1 張|按「播放」，下一分鐘有成交才會買到)$/.test(waitingText)) fail(`the trade bar's waiting order reads 「${waitingText}」`);
       if (!(await tradeBar.getByRole("button", { name: "撤回" }).count())) fail("the waiting order has no 撤回 in the bar");
       const quoteTab = dock.getByRole("button", { name: /行情/ });
       result.afterSend = (await quoteTab.getAttribute("aria-pressed")) === "true" ? "行情" : "not 行情";
