@@ -183,6 +183,7 @@ export function PaperOrder({
   busy,
   sending = false,
   atEnd,
+  checkpoint = false,
   canAdvance,
   variant = "desk",
   failures = [],
@@ -204,6 +205,8 @@ export function PaperOrder({
   /** This ticket's order is being sent, so the confirm button says 正在處理…; otherwise it keeps its label. */
   sending?: boolean;
   atEnd: boolean;
+  /** The replay stopped at 10:00 and was not extended: an order now could not fill, so none is taken (2026-11-15). */
+  checkpoint?: boolean;
   canAdvance: boolean;
   /** desk: quote grid + 五檔/明細/分鐘 tabs beside the ticket; phone: only the tradable book above the ticket. */
   variant?: "desk" | "phone";
@@ -295,7 +298,7 @@ export function PaperOrder({
   const invalidSell = side === "sell" && lots > holdingLots;
   // While the classroom's 自動出場 sell of this stock waits, the classroom takes no other order of it.
   const exiting = Boolean(session?.orders.some((item) => item.status === "pending" && item.auto && item.code === code));
-  const ready = Boolean(session && session.cursor >= 1 && !session.completed && !atEnd);
+  const ready = Boolean(session && session.cursor >= 1 && !session.completed && !atEnd && !checkpoint);
   const locked = busy || Boolean(pending) || !ready || exiting;
   const staleReview = Boolean(
     review && (review.revision !== session?.revision || review.sessionId !== session?.id),
@@ -816,11 +819,13 @@ export function PaperOrder({
                 <button type="button" className="sim-prepare" disabled={busy} onClick={onPrepare}>
                   填寫作戰計畫，開始下單練習
                 </button>
-              ) : session.completed || atEnd ? (
+              ) : session.completed || atEnd || checkpoint ? (
                 <p className="sim-ticket-message">
                   {session.completed
                     ? "本輪已結束，可查看下方委託與成交紀錄。"
-                    : "已到教材最後一分鐘，無法再送出新委託。"}
+                    : atEnd
+                      ? "已到教材最後一分鐘，無法再送出新委託。"
+                      : "10:00 已停住：要繼續下單，先按上方「延伸觀察至 10:30」。"}
                 </p>
               ) : session.cursor < 1 ? (
                 <button

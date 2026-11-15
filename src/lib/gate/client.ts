@@ -1,3 +1,33 @@
+/**
+ * What the anonymous visit log may know about this device (2026-11-15): the model an Android browser hands over on
+ * request, its real system version, and the site the learner came from. Never waits more than a moment.
+ */
+async function clientHints(): Promise<Record<string, string>> {
+  const hints: Record<string, string> = {};
+  try {
+    const from = document.referrer ? new URL(document.referrer).hostname : "";
+    if (from && from !== window.location.hostname) hints.from = from.slice(0, 80);
+  } catch {
+    // No referrer to read.
+  }
+  const agent = (navigator as Navigator & {
+    userAgentData?: { getHighEntropyValues?: (keys: string[]) => Promise<{ model?: string; platformVersion?: string }> };
+  }).userAgentData;
+  if (agent?.getHighEntropyValues) {
+    try {
+      const values = await Promise.race([
+        agent.getHighEntropyValues(["model", "platformVersion"]),
+        new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 300)),
+      ]);
+      if (values?.model) hints.model = String(values.model).slice(0, 40);
+      if (values?.platformVersion) hints.platformVersion = String(values.platformVersion).slice(0, 20);
+    } catch {
+      // The browser declined; the log does without.
+    }
+  }
+  return hints;
+}
+
 export async function submitPassword(password: string): Promise<{ ok: boolean; reason?: string }> {
   const code = password.trim();
   if (!code) return { ok: false, reason: "請輸入入場密碼" };
@@ -11,7 +41,7 @@ export async function submitPassword(password: string): Promise<{ ok: boolean; r
     const res = await fetch("/api/gate", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password: code }),
+      body: JSON.stringify({ password: code, client: await clientHints() }),
     });
     const payload = (await res.json()) as { ok?: boolean; reason?: string };
     if (payload?.ok) return { ok: true };
@@ -27,7 +57,7 @@ export async function submitClassPass(pass: string): Promise<{ ok: boolean; reas
     const res = await fetch("/api/gate", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ pass }),
+      body: JSON.stringify({ pass, client: await clientHints() }),
     });
     const payload = (await res.json()) as { ok?: boolean; reason?: string };
     if (payload?.ok) return { ok: true };

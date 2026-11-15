@@ -71,6 +71,7 @@ export function StatusBar({
   speed,
   busy,
   playDisabled,
+  nudgePlay = false,
   canAdvance,
   reviewDisabled,
   resourcesOpen,
@@ -94,6 +95,8 @@ export function StatusBar({
   speed: ReplaySpeed;
   busy: boolean;
   playDisabled: boolean;
+  /** No minute has played yet in this run: 播放 pulses until it is pressed (2026-11-15). */
+  nudgePlay?: boolean;
   canAdvance: boolean;
   reviewDisabled: boolean;
   resourcesOpen: boolean;
@@ -156,6 +159,7 @@ export function StatusBar({
               className="td-play"
               data-coach="play"
               data-running={auto}
+              data-nudge={nudgePlay || undefined}
               title={`每 ${REPLAY_DELAY[speed] / 1000} 秒前進 1 分鐘`}
               disabled={playDisabled}
               onClick={onTogglePlay}

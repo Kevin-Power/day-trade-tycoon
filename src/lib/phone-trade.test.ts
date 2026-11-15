@@ -54,6 +54,24 @@ test("the learner's waiting order takes the buttons' place, with its progress an
   assert.equal(limit.kind === "waiting" && limit.text, "委託中 · 賣出 台積電 2 張 限價 1470");
 });
 
+test("at the 10:00 stop neither button can be pressed, and a waiting order says what makes it fill", () => {
+  const view = ready(phoneTrade(input({ checkpoint: true }, { cursor: 60, positions: [{ code: "2330", shares: 1000, averageCost: 1465 }] })));
+  assert.deepEqual([view.buy.enabled, view.buy.sub, view.sell.enabled, view.sell.sub], [false, "10:00 暫停", false, "10:00 暫停"]);
+  const waiting = phoneTrade(input({ checkpoint: true, playing: false }, { cursor: 60, orders: [order({})] }));
+  assert.equal(waiting.kind === "waiting" && waiting.hint, "10:00 已停，延伸觀察才會再成交");
+  // Once extended (or at the end) the stop says nothing.
+  assert.equal(ready(phoneTrade(input({ checkpoint: true, atEnd: true }, { cursor: 90 }))).buy.sub, "已收盤");
+});
+
+test("a waiting order on a paused desk says to press 播放; while it plays, its progress shows", () => {
+  const paused = phoneTrade(input({ playing: false }, { orders: [order({ filledLots: 0 })] }));
+  assert.equal(paused.kind === "waiting" && paused.hint, "按「播放」，下一分鐘有成交才會買到");
+  const selling = phoneTrade(input({ playing: false }, { orders: [order({ side: "sell" })] }));
+  assert.equal(selling.kind === "waiting" && selling.hint, "按「播放」，下一分鐘有成交才會賣出");
+  const playing = phoneTrade(input({ playing: true }, { orders: [order({ filledLots: 0 })] }));
+  assert.equal(playing.kind === "waiting" && "hint" in playing, false);
+});
+
 test("while the classroom's 自動出場 sell of the stock waits, neither button can be pressed", () => {
   const view = ready(phoneTrade(input({}, {
     positions: [{ code: "2330", shares: 1000, averageCost: 1465 }],

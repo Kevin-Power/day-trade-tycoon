@@ -6,7 +6,10 @@ export const COACH_KEY = "day-tycoon-coach-v1";
 
 const target = (name: string) => `[data-coach="${name}"]`;
 
-/** Three first-time hints. Phones and large text show one pane, so they point at the tabs. */
+/**
+ * Three first-time hints. Phones and large text show one pane: 買進 is the red button of the 行情 trade bar
+ * (2026-11-04), holdings are on their tab.
+ */
 export function coachSteps(layout: TerminalLayout): CoachStep[] {
   const singlePane = layout === "phone" || layout === "senior";
   return [
@@ -20,9 +23,9 @@ export function coachSteps(layout: TerminalLayout): CoachStep[] {
       id: "play",
       title: "讓行情動起來",
       body: singlePane
-        ? "按「播放」讓行情動起來；想買，先點「下單」分頁再按「買進」。"
+        ? "按「播放」讓行情動起來；想買就按下方紅色的「買進」。"
         : "按「播放」讓行情動起來；想買就按「買進」。",
-      targets: singlePane ? [target("play"), target("tab-trade")] : [target("play"), target("ticket")],
+      targets: singlePane ? [target("play"), target("tradebar")] : [target("play"), target("ticket")],
     },
     {
       id: "fills",

@@ -21,8 +21,8 @@ test("every layout gets the same three steps in order", () => {
     assert.deepEqual(coachSteps(layout).map((step) => step.id), ["chart", "play", "fills"]);
 });
 
-test("phones point at the order and holdings tabs", () => {
-  assert.deepEqual(coachSteps("phone")[1].targets, ['[data-coach="play"]', '[data-coach="tab-trade"]']);
+test("phones point at the 行情 trade bar and the holdings tab", () => {
+  assert.deepEqual(coachSteps("phone")[1].targets, ['[data-coach="play"]', '[data-coach="tradebar"]']);
   assert.deepEqual(coachSteps("senior")[2].targets, ['[data-coach="tab-positions"]']);
   assert.deepEqual(coachSteps("desktop")[1].targets, ['[data-coach="play"]', '[data-coach="ticket"]']);
   assert.deepEqual(coachSteps("desktop")[2].targets, ['[data-coach="ledger"]']);
@@ -31,7 +31,7 @@ test("phones point at the order and holdings tabs", () => {
 
 test("the chart step names the labelled previous-close line", () => {
   assert.equal(coachSteps("desktop")[0].body, "這是走勢圖。標「昨」的虛線是昨天收盤價，比它高是漲、低是跌。");
-  assert.equal(coachSteps("phone")[1].body, "按「播放」讓行情動起來；想買，先點「下單」分頁再按「買進」。");
+  assert.equal(coachSteps("phone")[1].body, "按「播放」讓行情動起來；想買就按下方紅色的「買進」。");
   assert.equal(coachSteps("desktop")[1].body, "按「播放」讓行情動起來；想買就按「買進」。");
   assert.deepEqual(coachSteps("tablet").map((step) => step.title), ["看走勢圖", "讓行情動起來", "成交與庫存"]);
 });

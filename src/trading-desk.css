@@ -5616,6 +5616,54 @@ html:has(.trading-desk) #app {
   color: var(--td-muted);
   font-size: 12px;
 }
+/* What makes a waiting order fill, when the replay is paused or stopped at 10:00 (2026-11-15). */
+.trading-desk .td-tradebar-wait span[data-hint] {
+  overflow: hidden;
+  color: var(--td-warn);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Before the run's first 播放 (2026-11-15: one 11/10 run in five never pressed it): a blue ring that breathes, still
+   for reduced motion, and a line in the hint row. Blue: a control to press, not up or down. */
+.trading-desk .td-replay .td-play[data-nudge]:not(:disabled) {
+  box-shadow: 0 0 0 2px var(--td-accent-fill);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .trading-desk .td-replay .td-play[data-nudge]:not(:disabled) {
+    animation: td-play-nudge 1.6s ease-in-out infinite;
+  }
+}
+@keyframes td-play-nudge {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2px var(--td-accent-fill);
+  }
+  50% {
+    box-shadow: 0 0 0 5px rgb(47 111 224 / 0.35);
+  }
+}
+.trading-desk .td-nudge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 10px;
+  color: var(--td-select-fg);
+  font-weight: 600;
+  line-height: 1.35;
+  background: var(--td-select-bg);
+  border: 1px solid var(--td-select-line);
+  border-radius: 8px;
+}
+.trading-desk .td-nudge > span:first-child {
+  flex: none;
+  padding: 1px 6px;
+  color: #ffffff;
+  font-size: 12px;
+  background: var(--td-accent-fill);
+  border-radius: 5px;
+}
 .trading-desk .td-tradebar-cancel {
   min-width: 76px;
   color: var(--td-fg);
