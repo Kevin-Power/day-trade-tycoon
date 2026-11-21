@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RunRecord } from "@/lib/lessons/types";
 import {
   ABANDON_CONFIRM_TEXT,
+  RESTART_REVIEW_TEXT,
   RETIRED_TEXT,
   formatPnl,
   lessonDayLabel,
@@ -92,27 +93,34 @@ export function RunRecords({
 /**
  * Giving a run up, asked once more first (ruling R10's words). The run then ends without a reflection and never
  * counts for discipline; a daily lesson's day can be picked again.
+ *
+ * With `onReviewFirst` (重來一局, 2026-11-22) the question offers 先寫復盤 first: the round is finished with a review
+ * (and counts) instead, and the new round starts from the saved page's 寫新計畫，再練一輪.
  */
 export function AbandonRun({
   label,
   busy,
   onConfirm,
+  onReviewFirst,
 }: {
   label: string;
   busy: boolean;
   onConfirm: () => void;
+  onReviewFirst?: () => void;
 }) {
   const id = useId();
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const review = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const asked = useRef(false);
   useEffect(() => {
     if (asking) {
-      // Clear of the phones' bottom tabs (scroll-margin), then on 取消: nothing is given up by a stray Enter.
+      // Clear of the phones' bottom tabs (scroll-margin), then on 先寫復盤 or 取消: nothing is given up by a stray
+      // Enter.
       box.current?.scrollIntoView({ block: "nearest" });
-      cancel.current?.focus({ preventScroll: true });
+      (review.current ?? cancel.current)?.focus({ preventScroll: true });
     } else if (asked.current) opener.current?.focus();
     asked.current = asking;
   }, [asking]);
@@ -138,8 +146,25 @@ export function AbandonRun({
         if (event.key === "Escape") setAsking(false);
       }}
     >
-      <p id={`${id}-ask`}>{ABANDON_CONFIRM_TEXT}</p>
+      <p id={`${id}-ask`}>{onReviewFirst ? RESTART_REVIEW_TEXT : ABANDON_CONFIRM_TEXT}</p>
       <div className="td-banner-actions">
+        {onReviewFirst && (
+          <button
+            ref={review}
+            type="button"
+            className="td-button"
+            data-variant="primary"
+            disabled={busy}
+            onClick={() => {
+              // The review heading takes the focus, not this question's opener.
+              asked.current = false;
+              setAsking(false);
+              onReviewFirst();
+            }}
+          >
+            先寫復盤
+          </button>
+        )}
         <button
           type="button"
           className="td-button"
@@ -151,7 +176,7 @@ export function AbandonRun({
             onConfirm();
           }}
         >
-          確定放棄
+          {onReviewFirst ? "直接重來" : "確定放棄"}
         </button>
         <button ref={cancel} type="button" className="td-button" onClick={() => setAsking(false)}>
           取消

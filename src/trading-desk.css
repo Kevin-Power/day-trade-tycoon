@@ -1009,6 +1009,15 @@ html:has(.trading-desk) #app {
 .trading-desk .td-blocked .td-abandon-confirm {
   flex-basis: 100%;
 }
+/* Phones and tablets (2026-11-22): while 重來一局 asks (先寫復盤／直接重來／取消), the question takes a row of its own
+   under the other choices, which keep their width instead of standing one character a line. */
+.trading-desk:not([data-layout="desktop"]) .td-banner-actions:has(> .td-abandon-confirm) {
+  flex-wrap: wrap;
+}
+.trading-desk:not([data-layout="desktop"]) .td-banner-actions > .td-abandon-confirm {
+  flex-basis: 100%;
+  order: 1;
+}
 
 /* A retired lesson's run: text only. */
 .trading-desk .td-retired {

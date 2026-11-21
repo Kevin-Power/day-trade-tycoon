@@ -4,6 +4,7 @@ import {
   ABANDON_CONFIRM_TEXT,
   FULL_LIST_TEXT,
   MAX_RUN_CODES,
+  RESTART_REVIEW_TEXT,
   addCode,
   carryHeld,
   dateOptions,
@@ -42,6 +43,7 @@ test("the copy the desk shows is exact", () => {
   assert.equal(FULL_LIST_TEXT, "最多 80 檔");
   assert.equal(MAX_RUN_CODES, 80);
   assert.equal(ABANDON_CONFIRM_TEXT, "確定放棄這局？放棄後不計紀律分數，可以重新選股。");
+  assert.equal(RESTART_REVIEW_TEXT, "重來之前，要不要先寫復盤？寫完的這一局會留下紀錄、算紀律分數；直接重來就不計分。");
   assert.equal(lessonDayLabel("2026-10-27"), "10/27 早盤");
   assert.equal(lessonDayLabel("2026-11-05"), "11/5 早盤");
 });

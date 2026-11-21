@@ -159,6 +159,24 @@ for (const item of cases) {
     // 換人練習 asks first and says the practice on this phone is lost.
     const banner = page.locator(".td-guest");
     if (!(await banner.getByRole("button", { name: "重來一局" }).isVisible())) fail("重來一局 missing from the guest banner");
+    else {
+      // 2026-11-22: 重來一局 first asks whether to write the 復盤 (先寫復盤／直接重來／取消); 取消 keeps the round.
+      await banner.getByRole("button", { name: "重來一局" }).click();
+      const restart = banner.getByRole("alertdialog").filter({ hasText: "要不要先寫復盤？" });
+      if (!(await restart.isVisible())) fail("the guest banner's 重來一局 does not ask about 復盤 first");
+      else if (!(await restart.getByRole("button", { name: "先寫復盤" }).isVisible())) fail("重來一局's question has no 先寫復盤");
+      // 申請帳號 and 換人練習 keep their width while it asks (on a 320 phone they stood one character a line).
+      const narrow = await page.evaluate(() => {
+        const guest = document.querySelector(".td-guest");
+        const box = guest?.querySelector('[role="alertdialog"]');
+        return guest ? [...guest.querySelectorAll("a.td-button, button")].filter((b) => !box?.contains(b) && b.getBoundingClientRect().width < 72).map((b) => b.textContent.trim()) : [];
+      });
+      // Desktops keep the one-line banner's small mouse buttons (換人練習 is about 70px there).
+      if (item.width < 1200 && narrow.length) fail(`${item.name}: guest choices squeezed while 重來一局 asks: ${narrow.join(" | ")}`);
+      await page.screenshot({ path: `${out}${item.name}-restart-ask.png` });
+      await banner.getByRole("button", { name: "取消" }).click();
+      if (!(await banner.getByRole("button", { name: "重來一局" }).isVisible())) fail("取消 did not bring 重來一局 back");
+    }
     await banner.getByRole("button", { name: "換人練習" }).click();
     const ask = banner.getByRole("alertdialog", { name: "確定換人練習" });
     if (!(await ask.isVisible())) fail("換人練習 does not ask first");
