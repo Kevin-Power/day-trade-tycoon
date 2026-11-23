@@ -16,6 +16,11 @@ export const DISPOSITION_TEXT = "處置（分盤交易）";
 export const RETIRED_TEXT = "舊課（已停用）";
 /** Asked before a run is given up (ruling R10). */
 export const ABANDON_CONFIRM_TEXT = "確定放棄這局？放棄後不計紀律分數，可以重新選股。";
+/**
+ * Asked by 重來一局 instead (2026-11-22): on 11/17, 32 of 45 restarts came at the 10:00 stop with no 復盤 written,
+ * so starting over first offers to finish the round with one.
+ */
+export const RESTART_REVIEW_TEXT = "重來之前，要不要先寫復盤？寫完的這一局會留下紀錄、算紀律分數；直接重來就不計分。";
 /** How many search results the picker lists at once. */
 export const SEARCH_SHOWN = 20;
 

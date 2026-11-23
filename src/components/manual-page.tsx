@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { useGate } from "@/lib/gate/context";
 import { MORNING_EXERCISES } from "@/lib/morning-exercises";
 
-export const MANUAL_VERSION = "2026-11-15-class10";
+export const MANUAL_VERSION = "2026-11-22-class11";
 const PDF_HREF = `/daytrade-tycoon-manual.pdf?v=${MANUAL_VERSION}`;
 const GITHUB = "https://github.com/Kevin-Power/day-trade-tycoon";
 
@@ -235,7 +235,7 @@ function Play() {
         換日不會刪除原進度，回到原日期會恢復該日最新一輪與原主題。已有未完成練習時，先完成本輪復盤，再寫新計畫選另一主題；從大廳點選主題不會覆寫原計畫。
       </p>
       <p className="mt-3 text-base leading-7 text-muted">
-        想從頭再練一次，按「重來一局」（10:00 停下來時也有）：這一局不保存、不計紀律分數，回到選股和計畫。訪客頁上的「換人練習」是把手機交給別人用，會換成新的訪客，這支手機上的練習都不會保存，按下去前會先問一次。
+        想從頭再練一次，按「重來一局」（10:00 停下來時也有）：會先問「要不要先寫復盤？」。按「先寫復盤」，寫完保存，這一局會留下紀錄、算紀律分數，再按「寫新計畫，再練一輪」；按「直接重來」，這一局不保存、不計紀律分數，回到選股和計畫。訪客頁上的「換人練習」是把手機交給別人用，會換成新的訪客，這支手機上的練習都不會保存，按下去前會先問一次。
       </p>
       <p className="mt-3 text-base leading-7 text-muted">
         網路回覆失敗時，依頁面提示重試同一筆操作或重新載入進度；先確認已保存的狀態，再做下一步。不同分頁同時操作時，系統會要求重新載入最新進度。

@@ -794,7 +794,11 @@ function MorningLesson({
 
   function openReview() {
     setAuto(false);
-    setReviewOpen(true);
+    // Asked again while it is open (重來一局 → 先寫復盤 from the 10:00 stop above it): back into view.
+    if (reviewOpen) {
+      reviewHeading.current?.focus({ preventScroll: true });
+      reviewHeading.current?.scrollIntoView({ block: "start" });
+    } else setReviewOpen(true);
   }
 
   async function start(plan: MorningPlan) {
@@ -1326,7 +1330,12 @@ function MorningLesson({
                 compact={layout === "desktop"}
                 restart={
                   session && !completed && !newPlan && !atCheckpoint ? (
-                    <AbandonRun label="重來一局" busy={Boolean(busy)} onConfirm={() => void abandon()} />
+                    <AbandonRun
+                      label="重來一局"
+                      busy={Boolean(busy)}
+                      onConfirm={() => void abandon()}
+                      onReviewFirst={openReview}
+                    />
                   ) : null
                 }
               />
@@ -1363,7 +1372,12 @@ function MorningLesson({
                     延伸觀察至 10:30
                   </button>
                   {/* The stop learners got stuck at on 11/10: starting over is offered here too (asked first). */}
-                  <AbandonRun label="重來一局" busy={Boolean(busy)} onConfirm={() => void abandon()} />
+                  <AbandonRun
+                    label="重來一局"
+                    busy={Boolean(busy)}
+                    onConfirm={() => void abandon()}
+                    onReviewFirst={openReview}
+                  />
                 </div>
               </div>
             )}
