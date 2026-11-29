@@ -39,9 +39,10 @@ import {
   readTicksManifest,
   sha256File,
 } from "./market-files.server.ts";
+import { liveBreakoutTimes, recommendFocus } from "./live-breakouts.ts";
 import { taiexMorningSeries } from "./taiex.ts";
 import { MORNING_CELLS, MORNING_END_MS, morningBars, type TradeRow } from "./trades.ts";
-import type { LessonPicker, PickerSymbol, RadarList } from "./types.ts";
+import type { LessonPicker, PickerFocus, PickerSymbol, RadarList } from "./types.ts";
 
 export const FIRST_LESSON_DAY = "2026-10-21";
 /** Trades kept in memory at most, over every (day, stock); the least recently used go first. */
@@ -52,12 +53,24 @@ export const TRADE_CACHE_LIMIT = 3_000_000;
  * busiest 90 stocks fit.
  */
 const BOOK_CACHE_ROWS = 500_000;
-/** Days whose stock lists, pickers, TAIEX and books manifests stay cached. */
-const DAYS_KEPT = 8;
+/**
+ * Days whose stock lists, pickers, TAIEX and books manifests stay cached. 12 since 2026-11-29: the teacher's 上課行情
+ * card reads the newest 10 days, and with 8 every reload of it pushed the class day's picker out and rebuilt it.
+ */
+const DAYS_KEPT = 12;
 /** (day, stock) results of the strict check. */
 const VERDICTS_KEPT = 50_000;
 const MIN_STOCKS = 5;
 const READ_CONCURRENCY = 16;
+/** (day, stock) live 過前高 times kept: every default of every cached day, many times over. */
+const BREAKOUTS_KEPT = 5_000;
+/** Recommended 主角股 kept, by (day, default list). */
+const FOCUS_KEPT = 64;
+/**
+ * The longest a picker waits for its recommended 主角股 (2026-11-29). The stocks' files are the ones a run reads
+ * anyway, so this is a guard, not a budget: past it the picker goes out without one (the lowest code, as before).
+ */
+export const FOCUS_WAIT_MS = 5_000;
 /** A day found closed (its lists could not be read, or fewer than five stocks) is looked at again after this long. */
 export const NEGATIVE_RETRY_MS = 60_000;
 let now: () => number = Date.now;
@@ -451,6 +464,8 @@ type PickerBase = {
    * most first, the stocks easy to practise on ahead of the rest. Server only.
    */
   defaultOrder: string[];
+  /** Every practisable stock's place: the default order, then the 處置 ones by turnover. Server only (decision P). */
+  rank: Map<string, number>;
 };
 
 const pickers = new Lru<Versioned<Promise<PickerBase>>>(DAYS_KEPT);
@@ -463,6 +478,10 @@ function pickerBase(dir: string, ref: DayRef, core: DayCore, details: DayDetails
     const traded = await mapLimited(listed, READ_CONCURRENCY, (symbol) => hasMorningVolume(dir, ref.date, symbol.code));
     const practisable = listed.filter((_, index) => traded[index]);
     const open = practisable.filter((symbol) => !symbol.disposition).sort(byValue);
+    const defaultOrder = [...open.filter(easyToPractise), ...open.filter((symbol) => !easyToPractise(symbol))].map(
+      (symbol) => symbol.code,
+    );
+    const ranked = [...defaultOrder, ...practisable.filter((symbol) => symbol.disposition).sort(byValue).map((symbol) => symbol.code)];
     return {
       symbols: practisable
         .map(({ code, name, referencePrice, disposition }) => ({
@@ -474,9 +493,8 @@ function pickerBase(dir: string, ref: DayRef, core: DayCore, details: DayDetails
         }))
         .sort((a, b) => compareCodes(a.code, b.code)),
       practisable: new Set(practisable.map((symbol) => symbol.code)),
-      defaultOrder: [...open.filter(easyToPractise), ...open.filter((symbol) => !easyToPractise(symbol))].map(
-        (symbol) => symbol.code,
-      ),
+      defaultOrder,
+      rank: new Map(ranked.map((code, index) => [code, index])),
     };
   })();
   pickers.set(ref.date, { version: ref.version, value });
@@ -504,18 +522,109 @@ async function listBefore(dir: string, date: string): Promise<RadarList | null> 
   return listDate ? readRadarList(dir, listDate) : null;
 }
 
+// ── 過前高 seen live, and the 主角股 (2026-11-29, class 12/1) ────────────────────────────────────────────────────
+
+const breakoutTimes = new Lru<Versioned<Promise<number[] | null>>>(BREAKOUTS_KEPT);
+
+/**
+ * When the desk showed each 過前高 of a stock live that day (liveBreakoutTimes), from the strict-checked bars a run
+ * gets; null when the stock is not practisable. Kept per (day, stock) and version; a read that failed is tried again.
+ */
+function stockBreakouts(dir: string, ref: DayRef, core: DayCore, code: string): Promise<number[] | null> {
+  const key = stockKey(ref.date, code);
+  const cached = breakoutTimes.get(key);
+  if (cached?.version === ref.version) return cached.value;
+  const entry: Versioned<Promise<number[] | null>> = {
+    version: ref.version,
+    value: checkedStock(dir, ref, core, code).then((stock) => (stock ? liveBreakoutTimes(stock.bars, MORNING_CELLS) : null)),
+  };
+  entry.value.catch(() => {
+    if (breakoutTimes.get(key) === entry) breakoutTimes.delete(key);
+  });
+  breakoutTimes.set(key, entry);
+  return entry.value;
+}
+
+const focuses = new Lru<Versioned<Promise<string | null>>>(FOCUS_KEPT);
+
+/**
+ * The recommended 主角股 of a default list (recommendFocus over its stocks' live 過前高), worked out once per day
+ * version and list, however many pickers ask at the same moment (a class of 100 meets a cold cache together). A
+ * stock whose files cannot be read counts as having none; a failure of the whole is forgotten, so the next asks again.
+ */
+function recommendedFocus(dir: string, ref: DayRef, core: DayCore, base: PickerBase, codes: readonly string[]): Promise<string | null> {
+  const key = `${ref.date}\n${codes.join(",")}`;
+  const cached = focuses.get(key);
+  if (cached?.version === ref.version) return cached.value;
+  const entry: Versioned<Promise<string | null>> = {
+    version: ref.version,
+    value: mapLimited(codes, READ_CONCURRENCY, (code) => stockBreakouts(dir, ref, core, code).catch(() => null)).then(
+      (times) =>
+        recommendFocus(
+          codes.map((code, index) => ({ code, rank: base.rank.get(code) ?? Number.MAX_SAFE_INTEGER, times: times[index] ?? [] })),
+        ),
+    ),
+  };
+  entry.value.catch(() => {
+    if (focuses.get(key) === entry) focuses.delete(key);
+  });
+  focuses.set(key, entry);
+  return entry.value;
+}
+
+/** `value`, or `fallback` when it fails or `ms` pass first (the timer never keeps the process alive). */
+function within<T>(value: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    (timer as { unref?: () => void }).unref?.();
+  });
+  return Promise.race([value.catch(() => fallback), late]).finally(() => clearTimeout(timer));
+}
+
+/** A class lesson's stock must be one a run can start on: offered by the picker and through the strict check. */
+async function focusPractisable(dir: string, ref: DayRef, core: DayCore, base: PickerBase, code: string): Promise<boolean> {
+  if (!LISTED_CODE.test(code) || !base.practisable.has(code) || knownNotToAgree(ref, code)) return false;
+  return passesStrictCheck(dir, ref, core, code);
+}
+
+/**
+ * The class lesson's 主角股 as the day lists it (code and name), when it can be one on `date`: an open day, and a
+ * stock a run can start on. Null otherwise.
+ */
+export async function classFocusStock(dir: string, date: string, code: string): Promise<{ code: string; name: string } | null> {
+  if (!LISTED_CODE.test(code)) return null;
+  const day = await openDay(dir, date);
+  if (!day) return null;
+  const base = await pickerBase(dir, day.ref, day.core, day.details);
+  if (!(await focusPractisable(dir, day.ref, day.core, base, code))) return null;
+  return { code, name: day.core.symbols.get(code)?.name ?? code };
+}
+
 /**
  * The picker of an open lesson day, sent before a run starts: the practisable stocks by code with only what is
  * known before 09:00 (no close, change, turnover or rank of the day: ③ decision P), the default 自選 and its
- * wording. Guests get the top 5, and the list is not even read for them (list decision L).
+ * wording. Guests get the top 20, and the list is not even read for them (list decision L).
+ *
+ * 2026-11-29 (class 12/1): the default list opens on a 主角股 (`focus`, always `defaults[0]`, the rest by code). With
+ * `classFocus` (the teacher's stock for this day, when a run can start on it) everyone, member or guest, gets the
+ * guests' top 20 with that stock first: one screen for the whole class. Otherwise the focus is the recommended one,
+ * worked out from the day's live 過前高; when that cannot be had in time the list goes out by code, as before.
  */
-export async function lessonPicker(dir: string, date: string, opts: { guest: boolean }): Promise<LessonPicker | null> {
+export async function lessonPicker(
+  dir: string,
+  date: string,
+  opts: { guest: boolean; classFocus?: string },
+): Promise<LessonPicker | null> {
   const day = await openDay(dir, date);
   if (!day) return null;
   const { ref, core, details } = day;
   const base = await pickerBase(dir, ref, core, details);
   const top = await defaultTop(dir, ref, core, base);
-  const radar = opts.guest ? null : await listBefore(dir, date);
+  const teacher =
+    opts.classFocus !== undefined && (await focusPractisable(dir, ref, core, base, opts.classFocus)) ? opts.classFocus : null;
+  const guest = opts.guest || teacher !== null;
+  const radar = guest ? null : await listBefore(dir, date);
   const choose = () =>
     chooseDefaultCodes({
       lessonDate: date,
@@ -524,7 +633,7 @@ export async function lessonPicker(dir: string, date: string, opts: { guest: boo
       practisable: new Set([...base.practisable].filter((code) => !knownNotToAgree(ref, code))),
       otc: OTC,
       top,
-      guest: opts.guest,
+      guest,
     });
   let choice = choose();
   if (choice.basis === "radar") {
@@ -532,15 +641,60 @@ export async function lessonPicker(dir: string, date: string, opts: { guest: boo
     const passed = await mapLimited(choice.codes, READ_CONCURRENCY, (code) => passesStrictCheck(dir, ref, core, code));
     if (passed.includes(false)) choice = choose();
   }
+  let defaults = choice.codes;
+  let note = defaultNote(choice);
+  let focus: PickerFocus | null = null;
+  if (teacher !== null) {
+    focus = { code: teacher, by: "teacher" };
+    if (!defaults.includes(teacher)) {
+      // Not one of the top: it takes the place of the least traded of them, so the list keeps its length.
+      const dropped = defaults.length >= DEFAULT_COUNT ? top.at(-1) : undefined;
+      defaults = defaults.filter((code) => code !== dropped);
+      note = { ...note, detail: `另加講師指定：${teacher} ${core.symbols.get(teacher)?.name ?? ""}`.trim() };
+    }
+  } else {
+    const code = await within(recommendedFocus(dir, ref, core, base, defaults), FOCUS_WAIT_MS, null);
+    if (code !== null && defaults.includes(code)) focus = { code, by: "recommended" };
+  }
+  const first = focus?.code;
+  if (first !== undefined) defaults = [first, ...defaults.filter((code) => code !== first)];
   const [books, taiex] = await Promise.all([booksManifest(dir, date), taiexSeries(dir, date)]);
   return {
     lessonId: lessonIdFor(date),
     date,
     symbols: base.symbols.filter((symbol) => !knownNotToAgree(ref, symbol.code)).map((symbol) => ({ ...symbol })),
-    defaults: choice.codes,
-    note: defaultNote(choice),
+    defaults,
+    note,
     booksAvailable: books !== null,
     taiexAvailable: taiex !== null,
+    focus,
+  };
+}
+
+/** One open day as the teacher's 「上課行情」 card shows it: the guests' default 20, each with its live 過前高 times. */
+export type LessonDayBreakouts = {
+  date: string;
+  /** By code; `times` in seconds after 09:00 (when each 過前高 showed), earliest first. */
+  stocks: { code: string; name: string; times: number[] }[];
+  /** The 主角股 the day's guest picker recommends (null when it could not be worked out). */
+  recommended: string | null;
+};
+
+export async function lessonDayBreakouts(dir: string, date: string): Promise<LessonDayBreakouts | null> {
+  const day = await openDay(dir, date);
+  if (!day) return null;
+  const { ref, core, details } = day;
+  const base = await pickerBase(dir, ref, core, details);
+  // The guests' default list, as chooseDefaultCodes gives it: the same key as their picker's recommendation.
+  const codes = [...(await defaultTop(dir, ref, core, base))].sort(compareCodes);
+  const [times, recommended] = await Promise.all([
+    mapLimited(codes, READ_CONCURRENCY, (code) => stockBreakouts(dir, ref, core, code).catch(() => null)),
+    recommendedFocus(dir, ref, core, base, codes).catch(() => null),
+  ]);
+  return {
+    date,
+    stocks: codes.map((code, index) => ({ code, name: core.symbols.get(code)?.name ?? code, times: times[index] ?? [] })),
+    recommended,
   };
 }
 
@@ -677,7 +831,8 @@ export async function buildRunSource(dir: string, date: string, codes: readonly 
 // ── Tests ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function clearLessonCaches(): void {
-  for (const cache of [publishedIndexes, cores, pickers, runs, verdicts, taiexDays, booksDays, timelines]) cache.clear();
+  for (const cache of [publishedIndexes, cores, pickers, runs, verdicts, taiexDays, booksDays, timelines, breakoutTimes, focuses])
+    cache.clear();
   openDays.clear();
   reading.clear();
   readingBooks.clear();

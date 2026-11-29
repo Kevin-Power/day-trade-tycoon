@@ -187,6 +187,7 @@ const PICKER = {
   note: { title: "預設：成交值前 5 名", detail: null },
   booksAvailable: false,
   taiexAvailable: true,
+  focus: null,
 };
 
 test("a start or step reply keeps the held date list, records and the day's picker", () => {

@@ -27,6 +27,7 @@ const CHOICES: { id: Choice; title: string; summary: string }[] = [
 
 export function PlanForm({
   symbols,
+  defaultFocus,
   exerciseId,
   busy,
   guest,
@@ -36,6 +37,11 @@ export function PlanForm({
 }: {
   /** The run's stocks as picked: the 主角股 is one of them. */
   symbols: readonly { code: string; name: string }[];
+  /**
+   * The day's 主角股 from the picker (2026-11-29: the teacher's choice, else the recommended one), used while it is
+   * among the picked stocks; without it, or once it is removed, the first picked stock.
+   */
+  defaultFocus?: string;
   exerciseId: string;
   busy: boolean;
   guest: boolean;
@@ -44,13 +50,14 @@ export function PlanForm({
   /** The day and stocks, folded into the card before the plan (phones and large text). */
   setup?: ReactNode;
 }) {
+  const picked = (code: string | undefined): code is string => !!code && symbols.some((symbol) => symbol.code === code);
   // A new plan is always blank, so it opens with the default template filled in: one tap to start.
   const [choice, setChoice] = useState<Choice>(DEFAULT_PLAN_TEMPLATE);
   const [plan, setPlan] = useState<MorningPlan>(() =>
     applyPlanTemplate(PLAN_TEMPLATES.find((template) => template.id === DEFAULT_PLAN_TEMPLATE)!, {
       exerciseId,
       bias: "observe",
-      focusCode: symbols[0]?.code ?? "",
+      focusCode: picked(defaultFocus) ? defaultFocus : (symbols[0]?.code ?? ""),
       reason: "",
       entry: "",
       stop: "",
@@ -65,10 +72,13 @@ export function PlanForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const showDetails = detailsOpen || choice === "custom";
   const options = useRef<(HTMLButtonElement | null)[]>([]);
-  // The 主角股 follows the picked stocks: when it is removed from them, the first one takes its place.
-  const focusCode = symbols.some((symbol) => symbol.code === plan.focusCode)
+  // The 主角股 follows the picked stocks: when it is removed from them, the day's 主角股 takes its place while it is
+  // still picked, else the first one (also when the stocks arrive after the form).
+  const focusCode = picked(plan.focusCode)
     ? plan.focusCode
-    : (symbols[0]?.code ?? "");
+    : picked(defaultFocus)
+      ? defaultFocus
+      : (symbols[0]?.code ?? "");
 
   function choose(next: Choice) {
     setChoice(next);

@@ -1,3 +1,5 @@
+import { parseClassPassStatus, type ClassPassStatus } from "./class-pass-copy.ts";
+
 /**
  * What the anonymous visit log may know about this device (2026-11-15): the model an Android browser hands over on
  * request, its real system version, and the site the learner came from. Never waits more than a moment.
@@ -48,6 +50,24 @@ export async function submitPassword(password: string): Promise<{ ok: boolean; r
     return { ok: false, reason: payload?.reason || "密碼錯誤" };
   } catch {
     return { ok: false, reason: "教室入口暫時連不上，再試一次。" };
+  }
+}
+
+/**
+ * The class link looked at before its form (2026-11-29): open (with its label), closed (with when) or not a link at
+ * all. Enters nothing and sends no device hints. Null when it cannot be told (offline, too many tries): the form
+ * shows and the real submit answers, as before.
+ */
+export async function checkClassPass(pass: string): Promise<ClassPassStatus | null> {
+  try {
+    const res = await fetch("/api/gate?check=pass", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ pass, check: true }),
+    });
+    return res.ok ? parseClassPassStatus(await res.json()) : null;
+  } catch {
+    return null;
   }
 }
 
