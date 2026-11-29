@@ -3,6 +3,7 @@ import { CalendarClock, RefreshCw } from "@/lib/icons";
 import { clearClassLessonSetting, loadClassLesson, saveClassLesson } from "@/lib/class-lesson-teacher";
 import { lessonDayText, taipeiTimeText } from "@/lib/lessons/class-lesson";
 import { breakoutSummary, clockText, summaryText } from "@/lib/lessons/live-breakouts";
+import { StudentPasswordCard } from "@/components/student-password-card";
 
 type Loaded = Awaited<ReturnType<typeof loadClassLesson>>;
 type View = Extract<Loaded, { ok: true }>;
@@ -13,14 +14,15 @@ type Current = View["current"];
 const TIMES_SHOWN = 4;
 
 /**
- * The class-day tools on /teacher (2026-11-29, class 12/1), for teachers and for the site owner: 上課行情 now. Other
- * class-day cards (the student-password reset card, built separately) mount here beside it, as `children`.
+ * The class-day tools on /teacher (2026-11-29, class 12/1), for teachers and for the site owner: 上課行情 and the
+ * student-password reset. Other class-day cards mount here beside them, as `children`.
  */
 export function TeacherClassTools({ children }: { children?: ReactNode }) {
   return (
     <div className="teacher-class-tools">
       <ClassLessonCard />
-      {/* 2026-11-29: the student-password reset card goes here, next to 上課行情. */}
+      {/* 2026-11-29: 忘記密碼 means 「找講師」 (the site sends no mail), so the reset sits next to 上課行情. */}
+      <StudentPasswordCard />
       {children}
     </div>
   );
