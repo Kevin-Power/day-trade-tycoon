@@ -1,6 +1,6 @@
 // Discipline points on a disposable desk-server runtime: a brand-new visitor answers the daily
 // question (celebration +points, first badge), finishes a practice round (level-up to Lv2), sees the
-// lobby strip and 我的紀律. Checks overflow, 11px text, 44/56px targets, contrast, reduced motion,
+// lobby strip and 我的紀律. Checks overflow, small text (12px on the phone desk, else 11px), 44/56px targets, contrast, reduced motion,
 // and that no audio starts while sound is off.
 // Usage: node scripts/qa/desk-discipline.mjs [label] [proxyPort]
 import { chromium } from "playwright";
@@ -64,7 +64,8 @@ const scan = ({ controls, large, scope }) => {
     if (![...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) continue;
     const style = getComputedStyle(el);
     const size = parseFloat(style.fontSize);
-    if (size < 11) small.push(id(el));
+    // 2026-11-29 (class 12/1): text on the phone desk is 12px at least, elsewhere 11px.
+    if (size < (el.closest('.trading-desk[data-layout="phone"]') ? 12 : 11)) small.push(id(el));
     const rect = el.getBoundingClientRect();
     if (rect.right > innerWidth + 1 || rect.left < -1) offscreen.push(id(el));
     const fg = channels(style.color);
@@ -129,7 +130,7 @@ for (const item of cases) {
   const check = async (screen, scope = null) => {
     const report = await page.evaluate(scan, { controls: CONTROLS, large: item.senior ? LARGE : null, scope });
     rows.push({ case: item.name, screen, ...report });
-    if (report.small.length) fail(`${screen}: ${report.small.length} texts below 11px (${report.small.slice(0, 3).join(" | ")})`);
+    if (report.small.length) fail(`${screen}: ${report.small.length} texts below the floor (12px on the phone desk, else 11px) (${report.small.slice(0, 3).join(" | ")})`);
     if (report.offscreen.length || report.overflowX > 0) fail(`${screen}: horizontal overflow ${report.overflowX}px (${report.offscreen.slice(0, 3).join(" | ")})`);
     if (report.lowContrast.length) fail(`${screen}: low contrast (${report.lowContrast.slice(0, 4).join(" | ")})`);
     if (item.width < 1200 && report.short.length) fail(`${screen}: controls below 44px (${report.short.slice(0, 4).join(" | ")})`);
@@ -249,7 +250,7 @@ for (const item of cases) {
 }
 await browser.close();
 writeFileSync(`${out}discipline.json`, JSON.stringify(rows, null, 2));
-console.table(rows.map((row) => ({ case: row.case, screen: row.screen, "<11px": row.small.length, overflowX: row.overflowX, lowContrast: row.lowContrast.length, "<44": row.short.length, "<56": row.shortLarge.length })));
+console.table(rows.map((row) => ({ case: row.case, screen: row.screen, "small text": row.small.length, overflowX: row.overflowX, lowContrast: row.lowContrast.length, "<44": row.short.length, "<56": row.shortLarge.length })));
 if (failures.length) {
   console.log("FAILURES:\n" + failures.join("\n"));
   process.exitCode = 1;

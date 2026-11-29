@@ -32,7 +32,8 @@ const scan = (senior) => {
   for (const el of document.querySelectorAll(".trading-desk *")) {
     if (el.closest(".sr-only, [hidden]") || ["SCRIPT", "STYLE", "CANVAS", "svg", "path"].includes(el.tagName) || !visible(el)) continue;
     if (![...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) continue;
-    if (parseFloat(getComputedStyle(el).fontSize) < 11) small.push(id(el));
+    // 2026-11-29 (class 12/1): text on the phone desk is 12px at least, elsewhere 11px.
+    if (parseFloat(getComputedStyle(el).fontSize) < (el.closest('.trading-desk[data-layout="phone"]') ? 12 : 11)) small.push(id(el));
     const rect = el.getBoundingClientRect();
     if (rect.right > innerWidth + 1 || rect.left < -1) offscreen.push(id(el));
   }
@@ -184,7 +185,7 @@ for (const item of cases) {
     const first = await page.evaluate(scan, Boolean(item.senior));
     await page.screenshot({ path: `${out}/${item.name}-market.png` });
     rows.push({ case: item.name, screen: "market", ...first });
-    if (first.small.length) fail(`${first.small.length} texts below 11px (${first.small.slice(0, 3).join(" | ")})`);
+    if (first.small.length) fail(`${first.small.length} texts below the floor (12px on the phone desk, else 11px) (${first.small.slice(0, 3).join(" | ")})`);
     for (const message of iconGridFailures(await page.evaluate(iconGrid, null), { requireIcons: true })) fail(`market: ${message}`);
     if (first.offscreen.length || first.overflowX > 0) fail(`horizontal overflow (${first.offscreen.slice(0, 3).join(" | ")})`);
     // Touch layouts (phones, tablets, large text) need 44px targets (56px in large text).
@@ -245,7 +246,7 @@ for (const item of cases) {
       await page.screenshot({ path: `${out}/${item.name}-trade.png` });
       rows.push({ case: item.name, screen: "trade", ...trade });
       if (trade.offscreen.length || trade.overflowX > 0) fail(`trade tab overflow (${trade.offscreen.slice(0, 3).join(" | ")})`);
-      if (trade.small.length) fail(`trade tab: ${trade.small.length} texts below 11px`);
+      if (trade.small.length) fail(`trade tab: ${trade.small.length} texts below the floor (12px on the phone desk, else 11px)`);
       for (const message of iconGridFailures(await page.evaluate(iconGrid, null), { requireIcons: true })) fail(`trade tab: ${message}`);
       if (trade.fauxBold.length) fail(`trade tab synthesised bold (${trade.fauxBold.slice(0, 3).join(" | ")})`);
       if (trade.factBaselines.length) fail(`trade tab order facts off baseline (${trade.factBaselines.join(" | ")})`);
@@ -382,7 +383,7 @@ console.table(
   rows.map((row) => ({
     case: row.case,
     screen: row.screen,
-    "<11px": row.small.length,
+    "small text": row.small.length,
     overflowX: row.overflowX,
     offscreen: row.offscreen.length,
     "small targets": row.targets.length,
