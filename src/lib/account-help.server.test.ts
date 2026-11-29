@@ -203,6 +203,35 @@ test("refusals: students, unknown emails, guests, teachers, the owner, bad input
     assert.deepEqual(writes, ["bare", "bare", "bare"], "nothing else was written");
   }));
 
+// 2026-11-29 (石大哥 講師平台): the teacher's own link (/coach) has no account; it may reset as a teacher does.
+test("an open teacher link may reset a learner, with or without an account, logged and limited by the link's id", () =>
+  fixture(async ({ sql, db }) => {
+    const writes: string[] = [];
+    const writer: PasswordWriter = { ...dbWriter(db), setPassword: async (userId) => { writes.push(userId); } };
+    const { lines, log } = recorder();
+    const limiter = new GateRateLimiter(1, 600_000);
+    const link = { passId: "shi" };
+    const student = { id: "student", email: "student@example.test", emailVerified: false };
+    const first = await resetStudentPasswordWith({ sql, caller: null, link, email: "bare@example.test", config: CONFIG, writer, limiter, log });
+    assert.equal(first.ok, true);
+    assert.deepEqual(lines, [["[staff] password reset", { target: "bare", by: "teacher-link:shi" }]]);
+    assert.deepEqual(
+      await resetStudentPasswordWith({ sql, caller: student, link, email: "bare@example.test", config: CONFIG, writer, limiter, log }),
+      { ok: false, code: "busy", message: RESET_MESSAGES.busy },
+      "a student account on the teacher's device counts as the link, under its limit",
+    );
+    assert.deepEqual(
+      await resetStudentPasswordWith({ sql, caller: null, link, email: "owner@example.test", config: CONFIG, writer, log }),
+      { ok: false, code: "protected", message: RESET_MESSAGES.protected },
+      "a link can never reset a teacher or the owner",
+    );
+    assert.deepEqual(
+      await resetStudentPasswordWith({ sql, caller: null, link: null, email: "bare@example.test", config: CONFIG, writer, log }),
+      { ok: false, code: "forbidden", message: RESET_MESSAGES.forbidden },
+    );
+    assert.deepEqual(writes, ["bare"]);
+  }));
+
 test("a failed sign-out elsewhere does not lose the new password", () =>
   fixture(async ({ sql, db }) => {
     const { lines, log } = recorder();

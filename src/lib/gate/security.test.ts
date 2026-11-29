@@ -52,6 +52,10 @@ test("API and offline download require entry while health and entry remain publi
     assert.equal(isProtectedGatePath(path), true, path);
   for (const path of ["/api/health", "/api/gate", "/license", "/api/auth/get-session"])
     assert.equal(isProtectedGatePath(path), false, path);
+  // 2026-11-29: the teacher's pages check their own access (teacher link, or entry plus a teacher or owner account).
+  for (const path of ["/api/coach", "/api/coach/live", "/api/coach/enter"])
+    assert.equal(isProtectedGatePath(path), false, path);
+  for (const path of ["/api/coaching", "/api/coach-live"]) assert.equal(isProtectedGatePath(path), true, path);
 });
 test("request body limit works without Content-Length", async () => {
   const small = new Request("https://classroom.example", { method: "POST", body: '{"a":1}' });
