@@ -32,6 +32,10 @@ import {
   minuteColumnWidth,
   nearestTimePoint,
   parseMiniScale,
+  placeBreakoutTags,
+  placedLabelRect,
+  rectsOverlap,
+  breakoutTriangleRect,
   resolveChartLabels,
   sameBars,
   sessionExtremes,
@@ -1052,4 +1056,55 @@ test("a narrow chart's readout (the phone's 江波圖 beside its 五檔) leaves 
     { text: "11 1480.45", tone: "emaFast", legend: true },
     { text: "24 1476.92", tone: "emaSlow", legend: true },
   ]);
+});
+
+test("boxes overlap only when they share area or come closer than the gap (2026-11-29)", () => {
+  const a = { left: 0, top: 0, width: 10, height: 10 };
+  assert.equal(rectsOverlap(a, { left: 5, top: 5, width: 10, height: 10 }), true);
+  assert.equal(rectsOverlap(a, { left: 10, top: 0, width: 10, height: 10 }), false);
+  assert.equal(rectsOverlap(a, { left: 10, top: 0, width: 10, height: 10 }, 1), true);
+  assert.equal(rectsOverlap(a, { left: 0, top: 12, width: 10, height: 10 }, 1), false);
+  assert.deepEqual(placedLabelRect({ left: 300, width: 60, y: 50 }, 16), { left: 300, top: 42, width: 60, height: 16 });
+  assert.deepEqual(breakoutTriangleRect(100, 80), { left: 95.5, top: 69, width: 9, height: 7 });
+});
+
+test("a 過前高 tag sits above its triangle unless that covers a label, then beside it or under the close", () => {
+  const size = { width: 44, height: 17 };
+  const bounds = { left: 40, right: 400, top: 10, bottom: 200 };
+  // Alone, as before: centred above the triangle with 2px between.
+  assert.deepEqual(placeBreakoutTags([{ x: 200, y: 100 }], size, [], bounds), [{ left: 178, top: 70, width: 44, height: 17 }]);
+  // A label over the triangle's right (a 停利 level at the right edge): the tag moves to the triangle's left.
+  const level = placedLabelRect({ left: 250, width: 150, y: 74 }, 16);
+  const [left] = placeBreakoutTags([{ x: 250, y: 100 }], size, [level], bounds);
+  assert.deepEqual(left, { left: 198.5, top: 84, width: 44, height: 17 });
+  // The close 2px over 前高, under that label at the right edge: above and beside both cover it, so under the close.
+  const swing = placedLabelRect({ left: 330, width: 66, y: 93 }, 16);
+  const [under] = placeBreakoutTags([{ x: 360, y: 100 }], size, [swing], bounds);
+  assert.deepEqual(under, { left: 338, top: 103, width: 44, height: 17 });
+  assert.ok(!rectsOverlap(under!, swing, 1));
+  // Near the top there is no room above: beside the triangle.
+  const [top] = placeBreakoutTags([{ x: 200, y: 30 }], size, [], bounds);
+  assert.ok(top && top.top >= bounds.top && top.left + top.width <= 200 - 4.5);
+});
+
+test("過前高 tags never cover each other or another mark's triangle, and a tag with no room is left out", () => {
+  const size = { width: 44, height: 17 };
+  const bounds = { left: 40, right: 400, top: 10, bottom: 200 };
+  const marks = [
+    { x: 200, y: 100 },
+    { x: 206, y: 101 },
+    { x: 212, y: 99 },
+  ];
+  const tags = placeBreakoutTags(marks, size, [], bounds);
+  const drawn = tags.filter((tag) => tag !== null);
+  assert.ok(drawn.length >= 2);
+  for (const [index, tag] of drawn.entries()) {
+    for (const other of drawn.slice(index + 1)) assert.ok(!rectsOverlap(tag, other, 1));
+    for (const mark of marks) assert.ok(!rectsOverlap(tag, breakoutTriangleRect(mark.x, mark.y)));
+    assert.ok(tag.left >= bounds.left && tag.left + tag.width <= bounds.right);
+    assert.ok(tag.top >= bounds.top && tag.top + tag.height <= bounds.bottom);
+  }
+  // A plot too small for any spot: the triangle stays, the tag goes.
+  assert.deepEqual(placeBreakoutTags([{ x: 60, y: 30 }], size, [], { left: 40, right: 90, top: 20, bottom: 45 }), [null]);
+  assert.deepEqual(placeBreakoutTags([{ x: Number.NaN, y: 30 }], size, [], bounds), [null]);
 });
