@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PLAN_TEMPLATES } from "./plan-templates.ts";
-import { addQuickReview, hasQuickReview, planTemplateOf, quickReviews } from "./review-quick.ts";
+import { getMorningExercise } from "./morning-exercises.ts";
+import { addQuickReview, hasQuickReview, planTemplateOf, quickReviews, reviewQuestions } from "./review-quick.ts";
 
 const entryOf = (id: string) => PLAN_TEMPLATES.find((template) => template.id === id)!.entry;
 
@@ -37,4 +38,33 @@ test("a tapped sentence fills an empty box, follows what is written, and is adde
   assert.equal(addQuickReview("下次早點停損。", "有照計畫做"), "下次早點停損。有照計畫做");
   assert.ok(hasQuickReview(two, "過前高時有看內外盤和五檔"));
   assert.ok(!hasQuickReview(two, "今天沒有出手"));
+});
+
+test("the 復盤 questions follow the plan's template, not the default 第 1 課 (2026-11-29)", () => {
+  const firstLesson = getMorningExercise("first-order")!;
+  const breakout = reviewQuestions(entryOf("breakout"), firstLesson);
+  assert.deepEqual(breakout, {
+    title: "突破前高",
+    questions: ["前高確認在幾點、多少錢？", "過前高那一分鐘，你有照計畫買嗎？", "停利、停損有照設定走嗎？"],
+  });
+  assert.equal(reviewQuestions(` ${entryOf("pullback")}
+`, firstLesson)?.title, "回測平盤");
+  assert.equal(reviewQuestions(entryOf("observe"))?.title, "先看不做");
+  // A plan written by hand keeps its lesson's questions; with no lesson either there are none.
+  assert.deepEqual(reviewQuestions("看到爆量紅K再買", firstLesson), {
+    title: firstLesson.title,
+    questions: firstLesson.review,
+  });
+  assert.equal(reviewQuestions("看到爆量紅K再買"), null);
+});
+
+test("every template has 2-3 short questions of its own", () => {
+  for (const template of PLAN_TEMPLATES) {
+    assert.ok(template.review.length >= 2 && template.review.length <= 3, template.id);
+    assert.equal(new Set(template.review).size, template.review.length, template.id);
+    for (const question of template.review) {
+      assert.ok(question.length <= 20, question);
+      assert.match(question, /？$/, question);
+    }
+  }
 });

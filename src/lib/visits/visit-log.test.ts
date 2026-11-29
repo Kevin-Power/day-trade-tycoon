@@ -10,6 +10,7 @@ import {
   cleanPath,
   clientErrorRecord,
   clientIp,
+  clientPerfRecord,
   taipeiDay,
   visitRecord,
 } from "./visit-log.server.ts";
@@ -128,4 +129,87 @@ test("an error line keeps the message and page without addresses, tokens or ids"
   assert.equal(clientErrorRecord({ kind: "other", message: "x" }, IPHONE, NOW), null);
   assert.equal(clientErrorRecord({ kind: "error", message: "  " }, IPHONE, NOW), null);
   assert.equal("where" in (clientErrorRecord({ kind: "error", message: "x", where: "https://evil/x.js:1:1" }, IPHONE, NOW) ?? {}), false);
+});
+
+test("a replay summary line keeps clamped whole counts, the pace, layout, page and device, and nothing else (2026-11-29)", () => {
+  const body = {
+    v: 1,
+    reason: "hide",
+    seq: 2,
+    speed: 3,
+    layout: "phone",
+    path: "/join/AbCdEfGhIjKlMnOpQrStUvWx",
+    frames: 1234.4,
+    gap250: 3,
+    gap1s: 1,
+    gap5s: 0,
+    gap60s: 0,
+    gap250Ms: 1200,
+    gap1sMs: 2300,
+    gap5sMs: 0,
+    gap60sMs: 0,
+    maxGap: 2300,
+    steps: 900,
+    timerSteps: 12,
+    playMs: 45000,
+    hidden: 1,
+    hiddenMs: 0,
+    userId: "abc",
+    ip: "1.2.3.4",
+    note: "free text",
+  };
+  assert.deepEqual(clientPerfRecord(body, IPHONE, NOW), {
+    t: "2026-11-17T11:05:09Z",
+    reason: "hide",
+    seq: 2,
+    speed: 3,
+    layout: "phone",
+    frames: 1234,
+    gap250: 3,
+    gap1s: 1,
+    gap5s: 0,
+    gap60s: 0,
+    gap250Ms: 1200,
+    gap1sMs: 2300,
+    gap5sMs: 0,
+    gap60sMs: 0,
+    maxGap: 2300,
+    steps: 900,
+    timerSteps: 12,
+    playMs: 45000,
+    hidden: 1,
+    hiddenMs: 0,
+    path: "/join/…",
+    device: "iPhone",
+    os: "iOS",
+    osVersion: "18",
+    browser: "Safari",
+  });
+  // Strings, negatives and huge numbers are clamped; unknown pace and layout are left out.
+  const odd = clientPerfRecord(
+    { v: 1, reason: "end", speed: 2, layout: "watch", frames: "99", steps: -5, playMs: 1e12, hidden: 2, timerSteps: 4 },
+    ANDROID_CHROME,
+    NOW,
+  )!;
+  assert.equal(odd.frames, 0);
+  assert.equal(odd.steps, 0);
+  assert.equal(odd.timerSteps, 0, "never more fallback steps than steps");
+  assert.equal(odd.playMs, 86_400_000);
+  assert.equal("speed" in odd, false);
+  assert.equal("layout" in odd, false);
+  assert.equal(odd.device, "Android 手機");
+  // Not version 1, an unknown reason, or nothing measured: not logged.
+  assert.equal(clientPerfRecord({ ...body, v: 2 }, IPHONE, NOW), null);
+  assert.equal(clientPerfRecord({ ...body, reason: "boot" }, IPHONE, NOW), null);
+  assert.equal(clientPerfRecord({ v: 1, reason: "hide", playMs: 5000 }, IPHONE, NOW), null);
+});
+
+test("replay summaries go to their own log folder", async () => {
+  const root = mkdtempSync(join(tmpdir(), "visit-log-"));
+  try {
+    assert.equal(await appendLogLine("client-perf", { frames: 1 }, NOW, root), true);
+    assert.deepEqual(JSON.parse(readFileSync(join(root, "client-perf", "2026-11-17.jsonl"), "utf8")), { frames: 1 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

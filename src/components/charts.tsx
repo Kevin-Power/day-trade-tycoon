@@ -4,6 +4,7 @@ import { useDeviceCanvas } from "@/components/use-device-canvas";
 import {
   LABEL_PADDING,
   LEGEND_SWATCH,
+  BREAKOUT_TRIANGLE,
   bandPriceRange,
   candleBodyWidth,
   levelChartLabels,
@@ -30,6 +31,8 @@ import {
   lineRuns,
   minuteColumnWidth,
   nearestTimePoint,
+  placeBreakoutTags,
+  placedLabelRect,
   resolveChartLabels,
   sessionExtremes,
   snapColumn,
@@ -794,30 +797,46 @@ function paint(
       ctx.fill();
     }
   }
-  // 過前高: an amber point-down mark over the close of the breakout minute, and its name in an amber tag above it.
-  for (const mark of inChartWindow(opt.breakouts ?? [], window).slice(0, 8)) {
-    if (isIndex) break;
-    const x = xOf(isCandles ? mark.t + (interval ? interval / 2 : 0) : closeAt(mark.t));
-    const y = yOf(mark.p);
+  // 過前高: an amber point-down mark over the close of the breakout minute, and its name in an amber tag above it, or
+  // beside or under it when that would cover an in-plot label (前高 at the right edge), a triangle or another tag; with
+  // no room anywhere the triangle stands alone (2026-11-29, class 12/1).
+  const breakoutMarks = isIndex
+    ? []
+    : inChartWindow(opt.breakouts ?? [], window)
+        .slice(0, 8)
+        .map((mark) => ({
+          x: xOf(isCandles ? mark.t + (interval ? interval / 2 : 0) : closeAt(mark.t)),
+          y: yOf(mark.p),
+        }));
+  if (breakoutMarks.length) {
     ctx.save();
-    ctx.fillStyle = c.warn;
-    ctx.beginPath();
-    ctx.moveTo(x, y - 4);
-    ctx.lineTo(x - 4.5, y - 11);
-    ctx.lineTo(x + 4.5, y - 11);
-    ctx.closePath();
-    ctx.fill();
     ctx.font = `600 ${c.fontSize}px ${c.font}`;
     const text = "過前高";
-    const boxW = ctx.measureText(text).width + 8;
-    const boxH = c.fontSize + 5;
-    const left = snapEdge(Math.min(w - padR - boxW, Math.max(padL, x - boxW / 2)), sx);
-    const top = snapEdge(Math.max(padT, y - 13 - boxH), sy);
-    ctx.fillRect(left, top, snapEdge(left + boxW, sx) - left, snapEdge(top + boxH, sy) - top);
-    ctx.fillStyle = c.bg;
+    // The newest breakout is placed first, so it is the one that keeps its tag when they crowd.
+    const tags = placeBreakoutTags(
+      [...breakoutMarks].reverse(),
+      { width: ctx.measureText(text).width + 8, height: c.fontSize + 5 },
+      [...labelLayers.under, ...labelLayers.over].map((item) => placedLabelRect(item, lineHeight)),
+      { left: padL, right: w - padR, top: padT, bottom: plotBottom },
+    ).reverse();
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(text, left + boxW / 2, top + boxH / 2);
+    breakoutMarks.forEach(({ x, y }, index) => {
+      ctx.fillStyle = c.warn;
+      ctx.beginPath();
+      ctx.moveTo(x, y - BREAKOUT_TRIANGLE.tip);
+      ctx.lineTo(x - BREAKOUT_TRIANGLE.half, y - BREAKOUT_TRIANGLE.base);
+      ctx.lineTo(x + BREAKOUT_TRIANGLE.half, y - BREAKOUT_TRIANGLE.base);
+      ctx.closePath();
+      ctx.fill();
+      const tag = tags[index];
+      if (!tag) return;
+      const left = snapEdge(tag.left, sx);
+      const top = snapEdge(tag.top, sy);
+      ctx.fillRect(left, top, snapEdge(left + tag.width, sx) - left, snapEdge(top + tag.height, sy) - top);
+      ctx.fillStyle = c.bg;
+      ctx.fillText(text, left + tag.width / 2, top + tag.height / 2);
+    });
     ctx.restore();
   }
   // Dashed levels (昨高 and the like, 前高) skip the 漲停／跌停 labels' boxes, so those labels stay readable.
@@ -905,9 +924,17 @@ function paint(
       ctx.restore();
     }
   });
+  ctx.restore();
+  drawLabels(labelLayers.over);
+
   // The learner's fills: a buy points up from under its price, a sell down from over it. The desk draws them larger,
   // outlined in the background colour and over the levels (a buy's tip is at about its 成本), so a holding's entry
-  // is seen on the line (2026-11-04, the owner).
+  // is seen on the line (2026-11-04, the owner). Drawn last, over the labels and 過前高 tags too, clipped to the plot
+  // (2026-11-29: a label's box hid a fill under it).
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(padL, padT, plotW, plotH);
+  ctx.clip();
   const fillHalf = terminal ? 6 : 4;
   const fillTall = terminal ? 10 : 7;
   for (const fill of inChartWindow(opt.fills ?? [], window).slice(0, 48)) {
@@ -933,7 +960,6 @@ function paint(
     ctx.restore();
   }
   ctx.restore();
-  drawLabels(labelLayers.over);
 
   if (opt.showVolume) {
     // On the desk a 09:00 call auction that dwarfs every later minute is cut at the top (volumeScale).

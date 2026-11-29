@@ -51,7 +51,8 @@ const scan = () => {
     const style = getComputedStyle(el);
     const size = parseFloat(style.fontSize);
     minFont = Math.min(minFont, size);
-    if (size < 11) small.push(`${size}px ${id(el)}`);
+    // 2026-11-29 (class 12/1): text on the phone desk is 12px at least, elsewhere 11px.
+    if (size < (el.closest('.trading-desk[data-layout="phone"]') ? 12 : 11)) small.push(`${size}px ${id(el)}`);
     if (
       (style.overflowX === "hidden" || style.overflowX === "clip") &&
       style.textOverflow !== "ellipsis" &&
@@ -213,7 +214,7 @@ console.table(
   rows.map((row) => ({
     case: row.name,
     minFont: row.minFont,
-    "<11px": row.small.length,
+    "small text": row.small.length,
     clipped: row.clipped.length,
     offscreen: row.offscreen.length,
     overflowX: row.pageOverflowX,
@@ -226,7 +227,7 @@ console.table(
 );
 const failures = [];
 for (const row of rows) {
-  if (row.small.length) failures.push(`${row.name}: ${row.small.length} text elements below 11px`);
+  if (row.small.length) failures.push(`${row.name}: ${row.small.length} text elements below the floor (12px on the phone desk, else 11px)`);
   if (row.clipped.length || row.offscreen.length || row.pageOverflowX > 0)
     failures.push(`${row.name}: horizontal overflow or clipped text`);
   if (!row.senior && row.width >= 1200 && row.desktopTargets.some((height) => height < 24))

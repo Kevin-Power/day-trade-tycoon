@@ -3,20 +3,27 @@ import { isIP } from "node:net";
 import { dirname, isAbsolute, join } from "node:path";
 import { describeAgent } from "./user-agent.ts";
 import { lookupPlace, type GeoPlace } from "./visit-geo.server.ts";
+import { hasPerf, PERF_COUNT_KEYS, PERF_REASONS, type PerfCountKey, type PerfCounts, type PerfReason } from "../replay-perf.ts";
 
 /**
  * Anonymous visit and error logs (2026-11-15, the owner: 「開始分析使用者來源 主機 手機 型號 地區」, then 「沒問題」 to
  * this log). One JSON line per entry at the classroom gate, in `<runtime>/data/visits/<Taipei date>.jsonl`: how the
  * learner came in, device, system, browser, an Android phone's model, and the county and carrier their IP belongs to.
  * The IP, the user-agent string, names and accounts are never written. Errors learners' browsers hit go to
- * `client-errors/` the same way. Writing never fails or slows a request: a full or unwritable log is skipped.
+ * `client-errors/` the same way, and how the replay ran on their devices to `client-perf/` (2026-11-29). Writing never
+ * fails or slows a request: a full or unwritable log is skipped.
  */
 export type VisitEntry = "code" | "class-pass" | "code-refused" | "pass-closed" | "pass-invalid";
 
 /** What the gate page sends along with the code: the Android model its browser handed over, and where it came from. */
 export type ClientHints = { model?: unknown; platformVersion?: unknown; from?: unknown };
 
-const MAX_FILE_BYTES = { visits: 8 * 1024 * 1024, "client-errors": 2 * 1024 * 1024 } as const;
+const MAX_FILE_BYTES = {
+  visits: 8 * 1024 * 1024,
+  "client-errors": 2 * 1024 * 1024,
+  // About 400 bytes a summary: some ten thousand a day, a class sends about a thousand.
+  "client-perf": 4 * 1024 * 1024,
+} as const;
 
 /** `<runtime>/data` (beside the PGlite folder), or `CLASSROOM_LOG_DIR`. */
 export function logRoot(): string | null {
@@ -165,4 +172,69 @@ export function clientErrorRecord(
     inApp: agent.inApp,
   };
   return Object.fromEntries(Object.entries(record).filter((pair): pair is [string, string] => pair[1] !== undefined));
+}
+
+const DAY_MS = 86_400_000;
+/** The most each count of a replay summary can be: a day of frames at 120 Hz is 10 million. */
+const PERF_LIMITS: Record<PerfCountKey, number> = {
+  frames: 10_000_000,
+  gap250: 1_000_000,
+  gap1s: 1_000_000,
+  gap5s: 1_000_000,
+  gap60s: 1_000_000,
+  gap250Ms: DAY_MS,
+  gap1sMs: DAY_MS,
+  gap5sMs: DAY_MS,
+  gap60sMs: DAY_MS,
+  maxGap: DAY_MS,
+  steps: 10_000_000,
+  timerSteps: 10_000_000,
+  playMs: DAY_MS,
+  hidden: 100_000,
+  hiddenMs: DAY_MS,
+};
+const PERF_LAYOUTS = ["phone", "tablet", "desktop", "senior"];
+const PERF_SPEEDS = [1, 3, 6];
+
+/** A whole number in 0..limit; anything that is not a finite number is 0. */
+function clampCount(value: unknown, limit: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(limit, Math.max(0, Math.round(value))) : 0;
+}
+
+/**
+ * One replay summary from a learner's browser (src/lib/use-replay-perf.ts, 2026-11-29), as logged: only the known
+ * counts, each a clamped whole number, why and when it was sent, the pace and layout when they are known values, the
+ * cleaned page path and the device and browser names. No account, IP or user-agent string. Null when the summary is
+ * not version 1, has no known reason, or measured nothing.
+ */
+export function clientPerfRecord(
+  body: Record<string, unknown>,
+  userAgent: string | null,
+  now: number,
+): Record<string, string | number> | null {
+  if (body.v !== 1 || !PERF_REASONS.includes(body.reason as PerfReason)) return null;
+  const counts = Object.fromEntries(
+    PERF_COUNT_KEYS.map((key) => [key, clampCount(body[key], PERF_LIMITS[key])]),
+  ) as PerfCounts;
+  counts.timerSteps = Math.min(counts.timerSteps, counts.steps);
+  if (!hasPerf(counts)) return null;
+  const agent = describeAgent(userAgent);
+  const seq = clampCount(body.seq, 20);
+  const record: Record<string, string | number | undefined> = {
+    t: new Date(now).toISOString().slice(0, 19) + "Z",
+    reason: body.reason as PerfReason,
+    seq: seq || undefined,
+    speed: PERF_SPEEDS.includes(body.speed as number) ? (body.speed as number) : undefined,
+    layout: PERF_LAYOUTS.includes(body.layout as string) ? (body.layout as string) : undefined,
+    ...counts,
+    path: cleanPath(body.path),
+    device: agent.device,
+    os: agent.os,
+    osVersion: agent.osVersion,
+    browser: agent.browser,
+    inApp: agent.inApp,
+  };
+  return Object.fromEntries(
+    Object.entries(record).filter((pair): pair is [string, string | number] => pair[1] !== undefined),
+  );
 }

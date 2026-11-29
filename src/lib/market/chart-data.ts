@@ -819,6 +819,78 @@ export function chartLabelText(label: Pick<PlacedChartLabel, "parts" | "priceTex
   return `${label.parts.map((part) => part.text).join("・")} ${label.priceText}`;
 }
 
+/** A box on the chart in CSS px. */
+export type ChartRect = { left: number; top: number; width: number; height: number };
+
+/** Whether two boxes overlap, or come closer than `gap` CSS px. Boxes that only touch do not overlap. */
+export function rectsOverlap(a: ChartRect, b: ChartRect, gap = 0): boolean {
+  return (
+    a.left < b.left + b.width + gap &&
+    b.left < a.left + a.width + gap &&
+    a.top < b.top + b.height + gap &&
+    b.top < a.top + a.height + gap
+  );
+}
+
+/** The box a placed in-plot label covers (its background is filled `lineHeight` tall around its centre). */
+export function placedLabelRect(label: Pick<PlacedChartLabel, "left" | "width" | "y">, lineHeight: number): ChartRect {
+  return { left: label.left, top: label.y - lineHeight / 2, width: label.width, height: lineHeight };
+}
+
+/** The 過前高 mark's point-down triangle, in CSS px from the breakout close: its tip 4px above, its base 11px. */
+export const BREAKOUT_TRIANGLE = { tip: 4, base: 11, half: 4.5 } as const;
+
+/** The box of a 過前高 mark's triangle over a close drawn at (x, y). */
+export function breakoutTriangleRect(x: number, y: number): ChartRect {
+  const { tip, base, half } = BREAKOUT_TRIANGLE;
+  return { left: x - half, top: y - base, width: half * 2, height: base - tip };
+}
+
+/**
+ * Places the 過前高 tags (2026-11-29, class 12/1: a tag sat on the 前高 label, and two breakouts' tags on each other).
+ * Each mark keeps its triangle over its close at (x, y); its tag goes above the triangle (as before), else to its
+ * left, to its right, or under the close: the first spot inside `bounds` that covers no `obstacles` (the in-plot
+ * labels), no mark's triangle and no tag placed before it, with `gap` px between. A mark with no such spot gets
+ * null: no tag, the triangle alone marks it. Marks are placed in the order given.
+ */
+export function placeBreakoutTags(
+  marks: readonly { x: number; y: number }[],
+  size: { width: number; height: number },
+  obstacles: readonly ChartRect[],
+  bounds: { left: number; right: number; top: number; bottom: number },
+  gap = 1,
+): (ChartRect | null)[] {
+  const { width, height } = size;
+  const { base, half } = BREAKOUT_TRIANGLE;
+  const triangles = marks.map((mark) => breakoutTriangleRect(mark.x, mark.y));
+  const clampLeft = (left: number) => Math.max(bounds.left, Math.min(bounds.right - width, left));
+  const inside = (rect: ChartRect) =>
+    rect.left >= bounds.left &&
+    rect.top >= bounds.top &&
+    rect.left + rect.width <= bounds.right &&
+    rect.top + rect.height <= bounds.bottom;
+  const placed: ChartRect[] = [];
+  return marks.map((mark) => {
+    if (![mark.x, mark.y].every(Number.isFinite)) return null;
+    const middle = mark.y - (base + BREAKOUT_TRIANGLE.tip) / 2;
+    const candidates: ChartRect[] = [
+      { left: clampLeft(mark.x - width / 2), top: mark.y - base - 2 - height, width, height },
+      { left: mark.x - half - 3 - width, top: middle - height / 2, width, height },
+      { left: mark.x + half + 3, top: middle - height / 2, width, height },
+      { left: clampLeft(mark.x - width / 2), top: mark.y + 3, width, height },
+    ];
+    const spot = candidates.find(
+      (rect) =>
+        inside(rect) &&
+        ![...obstacles, ...placed].some((other) => rectsOverlap(rect, other, gap)) &&
+        !triangles.some((triangle) => rectsOverlap(rect, triangle)),
+    );
+    if (!spot) return null;
+    placed.push(spot);
+    return spot;
+  });
+}
+
 /**
  * Places the desk chart's in-plot labels so none overlaps another. Labels at the same price that
  * would touch merge into one ("昨・開・低 2575"); others that would overlap move down by one line,

@@ -5907,3 +5907,142 @@ html:has(.trading-desk) #app {
   color: var(--td-muted);
   font: 11px/1.3 var(--font-sans);
 }
+
+/* No text under 12px on phones (2026-11-29, class 12/1: about 65% of the class on iPhones). Every 11px rule a phone
+   can show is 12px here, and the phone's own controls that were 12px (the bottom tabs, the trade bar's small labels
+   and waiting line, the 播放 nudge) are 13px. Each selector is the shared rule's own, one attribute stronger, so
+   desks and tablets keep their sizes and 大字 its own. The QA scripts' floor on the phone desk is 12px. */
+.trading-desk[data-layout="phone"] .td-chip,
+.trading-desk[data-layout="phone"] .td-clock small,
+.trading-desk[data-layout="phone"] :is(.td-tip, .td-alert) > span:first-child,
+.trading-desk[data-layout="phone"] .td-hero-stamp,
+.trading-desk[data-layout="phone"] .td-chartbar-source,
+.trading-desk[data-layout="phone"] .td-tape-labels,
+.trading-desk[data-layout="phone"] .td-tape-move,
+.trading-desk[data-layout="phone"] .td-book-held,
+.trading-desk[data-layout="phone"] .sim-ledger-header nav span,
+.trading-desk[data-layout="phone"] .td-ledger-meta,
+.trading-desk[data-layout="phone"] .sim-pending-badge,
+.trading-desk[data-layout="phone"] .terminal-record-table thead th,
+.trading-desk[data-layout="phone"] .terminal-record-table tbody th small,
+.trading-desk[data-layout="phone"] .terminal-record-table thead th small,
+.trading-desk[data-layout="phone"] .sim-status,
+.trading-desk[data-layout="phone"] .sim-cancel,
+.trading-desk[data-layout="phone"] .sim-record-reason,
+.trading-desk[data-layout="phone"] .td-candle-table caption,
+.trading-desk[data-layout="phone"] .td-book-cols,
+.trading-desk[data-layout="phone"] .td-pressure small,
+.trading-desk[data-layout="phone"] .td-lotpick-head small,
+.trading-desk[data-layout="phone"] .sim-record-progress,
+.trading-desk[data-layout="phone"] .td-book-source,
+.trading-desk[data-layout="phone"] .terminal-minute-tape thead th,
+.trading-desk[data-layout="phone"] .sim-paper-tag,
+.trading-desk[data-layout="phone"] .sim-order-facts dt small,
+.trading-desk[data-layout="phone"] .sim-ticket-footnote,
+.trading-desk[data-layout="phone"] .td-dock-badge,
+.trading-desk[data-layout="phone"] .td-dock-profit,
+.trading-desk[data-layout="phone"] .sim-account-label small,
+.trading-desk[data-layout="phone"] .sim-account dt,
+.trading-desk[data-layout="phone"] .sim-account dd small,
+.trading-desk[data-layout="phone"] .sim-account-note,
+.trading-desk[data-layout="phone"] .td-watch-note,
+.trading-desk[data-layout="phone"] .td-watch-detail,
+.trading-desk[data-layout="phone"] .td-watch-cols,
+.trading-desk[data-layout="phone"] .td-watch-row .td-watch-name small,
+.trading-desk[data-layout="phone"] .td-mini-empty,
+.trading-desk[data-layout="phone"] .td-index-head small,
+.trading-desk[data-layout="phone"] .td-index-stats dt,
+.trading-desk[data-layout="phone"] .sim-reports small,
+.trading-desk[data-layout="phone"] .sim-reports > p,
+.trading-desk[data-layout="phone"] .td-sim,
+.trading-desk[data-layout="phone"] .td-side-head,
+.trading-desk[data-layout="phone"] .td-side-bar small,
+.trading-desk[data-layout="phone"] .td-side-note {
+  font-size: 12px;
+}
+.trading-desk[data-layout="phone"] .td-dock button,
+.trading-desk[data-layout="phone"] .td-tradebar-lots output small,
+.trading-desk[data-layout="phone"] :is(.td-tradebar-buy, .td-tradebar-sell) small,
+.trading-desk[data-layout="phone"] .td-tradebar-wait span,
+.trading-desk[data-layout="phone"] .td-nudge,
+.trading-desk[data-layout="phone"] .td-nudge > span:first-child {
+  font-size: 13px;
+}
+
+/* Phones held sideways (2026-11-29, class 12/1). 844×390 and 932×430 used to get the tablet grid (no bottom tabs, no
+   trade bar, the 江波圖 below the first screen) and now get the phone layout (use-terminal-layout.ts); an iPhone in
+   Safari is about 750×342 and already did. Upright, the bar's two rows, the quote and the chart toolbar come before
+   the 江波圖, which put it under the trade bar sideways. Here the bar is one row when it fits, the 江波圖 with its 五檔
+   takes the left and the quote and toolbar the right, the tabs are 48px with the icon beside the name, and the chart
+   is as tall as the screen allows but never under the 200px its 五檔 column needs. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .trading-desk[data-layout="phone"] .td-bar {
+    padding-block: 4px;
+  }
+  .trading-desk[data-layout="phone"] .td-replay {
+    flex: 1 1 340px;
+    width: auto;
+  }
+  .trading-desk[data-layout="phone"] .td-hints {
+    padding-block: 4px;
+  }
+  .trading-desk[data-layout="phone"] .td-center:has(> .td-pane > .td-chart-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(256px, 38%);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "pane hero"
+      "pane bar"
+      "pane .";
+    align-items: start;
+  }
+  .trading-desk[data-layout="phone"] .td-center:has(> .td-pane > .td-chart-row) > .td-hero {
+    grid-area: hero;
+  }
+  .trading-desk[data-layout="phone"] .td-center:has(> .td-pane > .td-chart-row) > .td-chartbar {
+    grid-area: bar;
+  }
+  .trading-desk[data-layout="phone"] .td-center:has(> .td-pane > .td-chart-row) > .td-pane {
+    grid-area: pane;
+    align-self: stretch;
+    min-width: 0;
+    border-right: var(--td-hairline) solid var(--td-line);
+  }
+  .trading-desk[data-layout="phone"] .td-hero[data-compact] .td-hero-price strong {
+    font-size: clamp(28px, 4vw, 36px);
+  }
+  .trading-desk[data-layout="phone"] .td-chart-canvas {
+    height: clamp(200px, calc(100vh - 180px), 300px);
+    height: clamp(200px, calc(100dvh - 180px), 300px);
+  }
+  .trading-desk[data-layout="phone"] .td-dock button {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 48px;
+  }
+  .trading-desk[data-layout="phone"] .td-dock-badge {
+    top: 50%;
+    right: 6px;
+    left: auto;
+    transform: translateY(-50%);
+  }
+  .trading-desk[data-layout="phone"] .td-main {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .trading-desk[data-layout="phone"] .td-main:has(.td-tradebar) {
+    padding-bottom: calc(48px + var(--td-hairline) + env(safe-area-inset-bottom));
+  }
+  .trading-desk[data-layout="phone"] .td-tradebar {
+    bottom: calc(48px + var(--td-hairline) + env(safe-area-inset-bottom));
+  }
+  .trading-desk[data-layout="phone"] .sim-ticket .sim-submit:not(:disabled) {
+    bottom: calc(56px + env(safe-area-inset-bottom));
+  }
+  /* 每日一題: the 768px-and-wider heights (320px, 400px revealed) are taller than the screen. */
+  .trading-desk .td-daily-chart {
+    height: 200px;
+  }
+  .trading-desk .td-daily-chart[data-revealed="true"] {
+    height: 240px;
+  }
+}
