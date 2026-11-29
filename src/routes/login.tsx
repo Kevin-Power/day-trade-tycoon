@@ -2,6 +2,8 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2, LoaderCircle, UserRound } from "@/lib/icons";
 import { authClient, authEnabled, signOut } from "@/lib/auth/client";
+import { loginErrorMessage, loginProblemMessage, needsAccountCheck } from "@/lib/auth/login-errors";
+import { checkAccountEmail } from "@/lib/account-help";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { loadMyProfile, upsertMyProfile } from "@/lib/classroom-db";
 import { AuthPasswordInput, ClassroomAuthLayout } from "@/components/classroom-auth-layout";
@@ -62,6 +64,17 @@ function LoginLayout({ children }: { children: ReactNode }) {
   );
 }
 
+// 2026-11-29 (class 12/1): Better Auth answers an unknown email and a wrong password with the same 401. One account
+// check tells them apart; null when it cannot answer, and the message then names both.
+async function askAccountExists(email: string): Promise<boolean | null> {
+  try {
+    const answer = await checkAccountEmail({ data: { email } });
+    return answer.ok ? answer.exists : null;
+  } catch {
+    return null;
+  }
+}
+
 function AccountCredentials({
   initialMode,
   onAuthenticated,
@@ -75,6 +88,7 @@ function AccountCredentials({
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [forgotOpen, setForgotOpen] = useState(false);
   const inFlight = useRef(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -88,13 +102,18 @@ function AccountCredentials({
         mode === "up"
           ? await authClient.signUp.email({ ...credentials, name: name.trim() })
           : await authClient.signIn.email(credentials);
-      if (result.error) throw new Error(result.error.message || "登入失敗");
+      if (result.error) {
+        // 2026-11-29 (class 12/1): students saw Better Auth's English; every failure now says what to do in Chinese.
+        const exists = needsAccountCheck(result.error, mode) ? await askAccountExists(credentials.email) : null;
+        setError(loginErrorMessage(result.error, mode, exists));
+        return;
+      }
       const verified = result.data?.user;
       if (!verified?.id) throw new Error("尚未確認登入成功，請稍後重試。");
       setPassword("");
       onAuthenticated({ id: verified.id, name: verified.name ?? "", email: verified.email });
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "登入失敗，請稍後重試");
+      setError(loginProblemMessage(problem, mode));
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -179,6 +198,10 @@ function AccountCredentials({
           minLength={10}
           maxLength={128}
           autoComplete={mode === "up" ? "new-password" : "current-password"}
+          // A shown password is a text field: phones must not capitalise or correct it (reset passwords are lowercase).
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           disabled={busy}
           value={password}
           onChange={(event) => setPassword(event.target.value)}
@@ -188,6 +211,23 @@ function AccountCredentials({
               : "請輸入你的個人密碼，與教室入場碼不同。"
           }
         />
+        {mode === "in" && (
+          <div>
+            <button
+              type="button"
+              aria-expanded={forgotOpen}
+              onClick={() => setForgotOpen((open) => !open)}
+              className="academy-nav-link min-h-12 text-base"
+            >
+              忘記密碼？
+            </button>
+            {forgotOpen && (
+              <p className="rounded-lg bg-bg px-3 py-3 text-base leading-7 text-muted">
+                請找講師，在講師頁幫你重設密碼；講師會給你一組新密碼，用它登入就可以。
+              </p>
+            )}
+          </div>
+        )}
         {error && (
           <p role="alert" className="rounded-lg bg-up/5 px-3 py-3 text-base leading-7 text-up">
             {error}
