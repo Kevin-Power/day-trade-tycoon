@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { visitReport } from './visit-report.mjs';
+import { median, visitReport } from './visit-report.mjs';
 
 test('counts entries by how, device, model and place, and errors by message', () => {
   const runtime = mkdtempSync(join(tmpdir(), 'visit-report-'));
@@ -31,6 +31,44 @@ test('counts entries by how, device, model and place, and errors by message', ()
     assert.deepEqual(report.errors.byMessage, [['error · TypeError: x @ a.js:1:2', 2]]);
     assert.equal(visitReport(runtime).entries, 4);
     assert.equal(visitReport(join(runtime, 'none')).entries, 0);
+  } finally {
+    rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
+test('sums the replay summaries by device: gap buckets, hidden time and the fallback share (2026-11-29)', () => {
+  const runtime = mkdtempSync(join(tmpdir(), 'visit-report-'));
+  try {
+    mkdirSync(join(runtime, 'data', 'client-perf'), { recursive: true });
+    const lines = (list) => list.map((item) => JSON.stringify(item)).join('\n') + '\n';
+    const base = { gap250: 0, gap1s: 0, gap5s: 0, gap60s: 0, gap250Ms: 0, gap1sMs: 0, gap5sMs: 0, gap60sMs: 0, maxGap: 0, hidden: 0, hiddenMs: 0 };
+    writeFileSync(join(runtime, 'data', 'client-perf', '2026-12-01.jsonl'), lines([
+      { ...base, reason: 'hide', device: 'iPhone', frames: 3000, steps: 100, timerSteps: 10, playMs: 60_000, gap1s: 2, gap1sMs: 3000, gap5s: 1, gap5sMs: 8000, maxGap: 8000, hidden: 1 },
+      { ...base, reason: '10:00', device: 'iPhone', frames: 3000, steps: 100, timerSteps: 0, playMs: 60_000, hiddenMs: 40_000 },
+      { ...base, reason: 'hide', device: 'iPhone', frames: 10, steps: 0, timerSteps: 0, playMs: 0, hidden: 1 },
+      { ...base, reason: 'end', device: 'Android 手機', frames: 6000, steps: 200, timerSteps: 0, playMs: 120_000, gap250: 4, gap250Ms: 1600, maxGap: 500 },
+    ]));
+    const report = visitReport(runtime);
+    assert.equal(report.perf.count, 4);
+    const [iphone, android] = report.perf.byDevice;
+    assert.equal(iphone.device, 'iPhone');
+    assert.equal(iphone.records, 3);
+    assert.equal(iphone.playMinutes, 2);
+    assert.deepEqual(iphone.gaps.gap1s, { total: 2, median: 0, seconds: 3 });
+    assert.deepEqual(iphone.gaps.gap5s, { total: 1, median: 0, seconds: 8 });
+    assert.equal(iphone.maxGapSeconds, 8);
+    assert.equal(iphone.longGapsPerPlayMinute, 1.5);
+    assert.deepEqual(iphone.hidden, { total: 2, minutes: 0.7, medianSeconds: 0 });
+    assert.equal(iphone.fallbackShare, 0.05);
+    assert.deepEqual(iphone.byReason, [['hide', 2], ['10:00', 1]]);
+    assert.equal(android.device, 'Android 手機');
+    assert.deepEqual(android.gaps.gap250, { total: 4, median: 4, seconds: 1.6 });
+    assert.equal(android.longGapsPerPlayMinute, 0);
+    assert.equal(android.fallbackShare, 0);
+    assert.equal(median([3, 1, 2]), 2);
+    assert.equal(median([4, 1, 2, 3]), 2.5);
+    assert.equal(median([]), 0);
+    assert.equal(visitReport(join(runtime, 'none')).perf.count, 0);
   } finally {
     rmSync(runtime, { recursive: true, force: true });
   }

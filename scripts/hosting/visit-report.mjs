@@ -1,6 +1,8 @@
 // Totals from the anonymous visit and error logs (2026-11-15): how learners came in, on what, from where. Reads
 // <runtime>/data/visits/*.jsonl and client-errors/*.jsonl (written by src/lib/visits/visit-log.server.ts); prints
-// counts only. Places come from DB-IP Lite: credit "IP Geolocation by DB-IP" wherever they are shown.
+// counts only. Places come from DB-IP Lite: credit "IP Geolocation by DB-IP" wherever they are shown. Since
+// 2026-11-29 also client-perf/*.jsonl, how the replay ran on each kind of device (src/lib/use-replay-perf.ts): frame
+// gaps while the page was on screen (a stuck screen) against time the page was hidden (another app, a locked phone).
 //
 //   node scripts/hosting/visit-report.mjs --runtime <dir> [--from 2026-11-17] [--to 2026-11-17] [--json]
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -34,6 +36,68 @@ const tally = (list, pick) =>
     return map;
   }, {})).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
 
+/** The frame-gap buckets of a replay summary (src/lib/replay-perf.ts), as the report names them. */
+export const PERF_BUCKETS = [
+  ['gap250', '0.25–1 秒'],
+  ['gap1s', '1–5 秒'],
+  ['gap5s', '5–60 秒'],
+  ['gap60s', '60 秒以上'],
+];
+
+const num = (value) => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
+const total = (list, key) => list.reduce((sum, item) => sum + num(item[key]), 0);
+const round = (value, places = 1) => Math.round(value * 10 ** places) / 10 ** places;
+export function median(values) {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/**
+ * The replay summaries by device: how many, minutes played, each gap bucket's total and median a summary (and its
+ * seconds), the longest gap, gaps of a second or more a minute played, hidden stretches (count, minutes, median
+ * seconds a summary), and the share of replay steps the fallback timer took (frames that did not come in time).
+ */
+export function perfByDevice(records) {
+  const groups = new Map();
+  for (const record of records) {
+    const device = record.device ?? '其他';
+    groups.set(device, [...(groups.get(device) ?? []), record]);
+  }
+  return [...groups]
+    .map(([device, list]) => {
+      const playMinutes = total(list, 'playMs') / 60_000;
+      const longGaps = total(list, 'gap1s') + total(list, 'gap5s') + total(list, 'gap60s');
+      const steps = total(list, 'steps');
+      return {
+        device,
+        records: list.length,
+        playMinutes: round(playMinutes),
+        gaps: Object.fromEntries(
+          PERF_BUCKETS.map(([key]) => [
+            key,
+            {
+              total: total(list, key),
+              median: median(list.map((item) => num(item[key]))),
+              seconds: round(total(list, `${key}Ms`) / 1000),
+            },
+          ]),
+        ),
+        maxGapSeconds: round(Math.max(0, ...list.map((item) => num(item.maxGap))) / 1000),
+        longGapsPerPlayMinute: playMinutes > 0 ? round(longGaps / playMinutes, 2) : null,
+        hidden: {
+          total: total(list, 'hidden'),
+          minutes: round(total(list, 'hiddenMs') / 60_000),
+          medianSeconds: round(median(list.map((item) => num(item.hiddenMs) / 1000))),
+        },
+        fallbackShare: steps > 0 ? round(total(list, 'timerSteps') / steps, 3) : null,
+        byReason: tally(list, (item) => item.reason),
+      };
+    })
+    .sort((a, b) => b.records - a.records || a.device.localeCompare(b.device));
+}
+
 const ENTRY = {
   code: '入場碼進入',
   'class-pass': '課程連結（QR）進入',
@@ -46,6 +110,7 @@ export function visitReport(runtime, { from, to } = {}) {
   const data = join(resolve(runtime), 'data');
   const visits = readLines(join(data, 'visits'), from, to);
   const errors = readLines(join(data, 'client-errors'), from, to);
+  const perf = readLines(join(data, 'client-perf'), from, to);
   const entered = visits.filter((visit) => visit.entry === 'code' || visit.entry === 'class-pass');
   return {
     range: { from: from ?? visits[0]?.day ?? null, to: to ?? visits.at(-1)?.day ?? null },
@@ -69,6 +134,10 @@ export function visitReport(runtime, { from, to } = {}) {
       byMessage: tally(errors, (error) => `${error.kind} · ${error.message}${error.where ? ` @ ${error.where}` : ''}`).slice(0, 20),
       byDevice: tally(errors, (error) => `${error.device} · ${error.browser}`),
       byPath: tally(errors, (error) => error.path),
+    },
+    perf: {
+      count: perf.length,
+      byDevice: perfByDevice(perf),
     },
     credit: 'IP Geolocation by DB-IP',
   };
@@ -98,6 +167,17 @@ function print(report) {
   block('錯誤訊息（前 20）', report.errors.byMessage);
   block('錯誤的裝置', report.errors.byDevice);
   block('錯誤的頁面', report.errors.byPath);
+  console.log(`\n重播順暢度：${report.perf.count} 筆（畫面停頓＝播放中、畫面開著卻沒有更新；離開畫面＝切到別的 App 或鎖螢幕）`);
+  for (const item of report.perf.byDevice) {
+    console.log(`  ${item.device}：${item.records} 筆，播放 ${item.playMinutes} 分鐘`);
+    for (const [key, name] of PERF_BUCKETS) {
+      const gap = item.gaps[key];
+      console.log(`    畫面停頓 ${name}：共 ${gap.total} 次（每筆中位 ${gap.median}），合計 ${gap.seconds} 秒`);
+    }
+    console.log(`    最長停頓 ${item.maxGapSeconds} 秒；每播放一分鐘停頓 1 秒以上 ${item.longGapsPerPlayMinute ?? '—'} 次`);
+    console.log(`    離開畫面：共 ${item.hidden.total} 次，合計 ${item.hidden.minutes} 分鐘（每筆中位 ${item.hidden.medianSeconds} 秒）`);
+    console.log(`    備援計時器補的步數：${item.fallbackShare === null ? '—' : `${round(item.fallbackShare * 100)}%`}`);
+  }
   console.log(`\n地區資料：${report.credit}`);
 }
 

@@ -60,6 +60,7 @@ import { unlockChime } from "@/lib/celebration-sound";
 import { DisciplineCelebration } from "@/components/discipline-celebration";
 import type { Celebration } from "@/lib/discipline/score";
 import { useTerminalLayout, type TerminalLayout } from "@/lib/use-terminal-layout";
+import { useReplayPerf } from "@/lib/use-replay-perf";
 import { breakoutsOf, deriveMorningAlerts } from "@/lib/morning-alerts";
 import {
   classifySendFailure,
@@ -582,6 +583,9 @@ function MorningLesson({
     session && !showPlan && !retired && !completed && !auto && cursor <= 1 && !coachOpen && !atCheckpoint,
   );
   const atEnd = Boolean(catalog && cursor >= catalog.maxCursor);
+  // 2026-11-29 (class 12/1): frame gaps against hidden time while 播放 runs, to tell a stuck iPhone screen from a
+  // learner switching to LINE (src/lib/use-replay-perf.ts).
+  useReplayPerf({ playing: auto, speed, layout, checkpoint: atCheckpoint, completed });
   const nextAdvanceAt = session?.nextAdvanceAt ?? 0;
   const canAdvance = Boolean(
     session && !completed && !atCheckpoint && !atEnd && !busy && clock >= nextAdvanceAt,
