@@ -10,6 +10,7 @@ import {
   removeCode,
   searchSymbols,
 } from "@/lib/lesson-choice";
+import { classLessonLine } from "@/lib/lessons/class-lesson";
 import { formatPrice } from "@/lib/market/ticks";
 import { cn } from "@/lib/utils";
 import { CARD, INPUT } from "@/components/morning-styles";
@@ -69,6 +70,13 @@ export function LessonPicker({
       {picker.note.detail && <p className="td-picker-note-detail">{picker.note.detail}</p>}
     </div>
   );
+  // 2026-11-29 (class 12/1): the teacher's day and 主角股, said in one line that stays in view, folded or not.
+  const teacherFocus = picker.focus?.by === "teacher" ? picker.focus.code : null;
+  const classLine = teacherFocus ? (
+    <p className="td-picker-class">
+      {classLessonLine(picker.date, bySymbol.get(teacherFocus)?.name ?? teacherFocus)}
+    </p>
+  ) : null;
   const editor = (
     <StockEditor
       picker={picker}
@@ -102,6 +110,7 @@ export function LessonPicker({
               <span>股票 {codes.length} 檔</span> <span>· {open ? "收起" : "看／改"}</span>
             </button>
           </div>
+          {classLine}
           <div id={`${id}-stocks`} className="td-picker-more" hidden={!open}>
             {open && (
               <>
@@ -117,6 +126,7 @@ export function LessonPicker({
             <span>練習日期</span>
             {dateMenu}
           </label>
+          {classLine}
           <div className="td-picker-head">
             <h3>股票 {codes.length} 檔</h3>
             {note}

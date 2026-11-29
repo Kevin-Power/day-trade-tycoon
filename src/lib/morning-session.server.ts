@@ -185,8 +185,9 @@ function checkStart(action: Extract<MorningAction, { action: "start" }>, picker:
 
 /**
  * GET /api/morning. Always use a transaction-bound SQL handle and the user ID from the verified cookie session.
- * The lesson asked for shows its latest run, finished or not; with none asked for, the latest unfinished run, else
- * the newest day's picker. A retired lesson asked for by id shows its latest run as text only (`retired: true`), with
+ * The lesson asked for shows its latest run, finished or not; with none asked for, the class lesson while the teacher's
+ * setting is in force (its unfinished run, else its picker), else the latest unfinished run, else the newest day's
+ * picker. A retired lesson asked for by id shows its latest run as text only (`retired: true`), with
  * or without daily lessons; with no run of the learner's on it (an old link), the reply is a GET's with no lesson asked
  * for (POSTs on it keep their errors). A guest's picker and wording never use the 當沖 list. A run whose day's data cannot be
  * read now never locks the learner out: the day's picker (the newest day's, when none was asked for) opens instead,
@@ -217,7 +218,8 @@ export async function loadMorningSession(sql: Sql, userId: string, options: Morn
   if (target.from === "query")
     rows = await sql<SessionRow>`SELECT id, state_json FROM morning_sessions
       WHERE user_id = ${userId} AND lesson_id = ${lessonId} ORDER BY created_at DESC, id DESC LIMIT 1`;
-  else if (target.from === "open-run")
+  // The class lesson (2026-11-29) opens like a resumed run: its unfinished run, else its picker for a new round.
+  else if (target.from === "open-run" || target.from === "class")
     rows = await sql<SessionRow>`SELECT id, state_json FROM morning_sessions
       WHERE user_id = ${userId} AND lesson_id = ${lessonId} AND completed = FALSE ORDER BY created_at DESC, id DESC LIMIT 1`;
   const shared = { lessons: lessonSummaries(target.days), records: await readRunRecords(sql, userId) };

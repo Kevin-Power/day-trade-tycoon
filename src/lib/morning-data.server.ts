@@ -8,6 +8,7 @@ import { MorningError, type MorningStoredState } from "./morning-engine.ts";
 import type { MorningCatalog, MorningLessonSummary } from "./morning.ts";
 import {
   buildRunSource,
+  classFocusStock,
   lessonIdFor,
   lessonPicker,
   lessonTitle,
@@ -21,6 +22,8 @@ import { MORNING_CELLS } from "./lessons/trades.ts";
 import { marketDataDir } from "./lessons/market-files.server.ts";
 import type { LessonPicker } from "./lessons/types.ts";
 import { sameCodes } from "./lessons/default-codes.ts";
+import { classLessonCurrent, type ClassLessonSetting } from "./lessons/class-lesson.ts";
+import { readClassLesson } from "./lessons/class-lesson.server.ts";
 
 /** The retired lessons, id → date. Their runs stay readable in the records; the lessons themselves never open. */
 export const RETIRED_LESSONS: Record<string, string> = {
@@ -74,13 +77,18 @@ export type MorningTarget =
       days: string[];
       lessonId: string;
       date: string;
-      /** "query": asked for by id; "open-run": the learner's latest unfinished run; "newest": the newest day. */
-      from: "query" | "open-run" | "newest";
+      /**
+       * "query": asked for by id; "class": the teacher's class lesson (its unfinished run, else its picker);
+       * "open-run": the learner's latest unfinished run; "newest": the newest day.
+       */
+      from: "query" | "class" | "open-run" | "newest";
     };
 
 /**
- * The lesson a request is about: the one in the query; else the day of the learner's latest unfinished run (newest
- * first, as `user.openLessonIds` gives them; a run on a day that is not open is passed over); else the newest day.
+ * The lesson a request is about: the one in the query; else the teacher's class lesson while it is in force
+ * (2026-11-29: the whole class opens the day the teacher chose, even with a run left open on another day); else the
+ * day of the learner's latest unfinished run (newest first, as `user.openLessonIds` gives them; a run on a day that is
+ * not open is passed over); else the newest day.
  * No MARKET_DATA_DIR (on-prem) or no open day yet is "unavailable", with the sentence the practice area shows. A
  * retired lesson in the query is "retired" first of all, so its runs open with or without daily lessons.
  */
@@ -100,6 +108,9 @@ export async function resolveMorningSource(
     if (!days.includes(requested.date)) throw new MorningError(400, NOT_OPEN);
     return { kind: "lesson", dir, days, ...requested, from: "query" };
   }
+  const lesson = await data.classLesson();
+  if (lesson && days.includes(lesson.date))
+    return { kind: "lesson", dir, days, lessonId: lessonIdFor(lesson.date), date: lesson.date, from: "class" };
   for (const lessonId of await user.openLessonIds()) {
     const date = parseLessonId(lessonId);
     if (date && days.includes(date)) return { kind: "lesson", dir, days, lessonId, date, from: "open-run" };
@@ -122,13 +133,21 @@ const pickers = new Map<string, { at: number; value: Promise<LessonPicker | null
 /**
  * The picker of an open day (null when the day is not open), for members or for guests: a guest's is made without
  * ever reading the 當沖 list (list decision L). Kept a minute, so a list that arrives late is used soon after.
+ * `classFocus`: the teacher's 主角股 while that day is the class lesson (2026-11-29); kept apart under its own key,
+ * so setting, changing or clearing it is seen by the next request, and never on another day.
  * Shared between requests: never change what it returns.
  */
-export function dayPicker(dir: string, date: string, guest: boolean, now = Date.now()): Promise<LessonPicker | null> {
-  const key = `${guest ? "guest" : "member"}\n${dir}\n${date}`;
+export function dayPicker(
+  dir: string,
+  date: string,
+  guest: boolean,
+  now = Date.now(),
+  classFocus?: string,
+): Promise<LessonPicker | null> {
+  const key = `${guest ? "guest" : "member"}${classFocus === undefined ? "" : ` class ${classFocus}`}\n${dir}\n${date}`;
   const cached = pickers.get(key);
   if (cached && now >= cached.at && now - cached.at < PICKER_TTL_MS) return cached.value;
-  const value = lessonPicker(dir, date, { guest });
+  const value = lessonPicker(dir, date, classFocus === undefined ? { guest } : { guest, classFocus });
   pickers.delete(key);
   pickers.set(key, { at: now, value });
   for (const old of pickers.keys()) {
@@ -152,10 +171,17 @@ export function clearMorningDataCaches(): void {
  * A run's data on an open day, its stocks in the order chosen. The day's default wording for this audience
  * (`catalog.note`) goes with it only when the run holds the day's default stocks: a list of the learner's own, or
  * one a list that arrived later no longer matches, has no note (ruling R11). Bars, trades and TAIEX are the lesson
- * cache's own objects: never change them.
+ * cache's own objects: never change them. `classFocus`: as dayPicker's, so a class run is matched against the class's
+ * default list.
  */
-export async function runSourceFor(dir: string, date: string, codes: readonly string[], guest: boolean): Promise<RunSource> {
-  const [source, picker] = await Promise.all([buildRunSource(dir, date, codes), dayPicker(dir, date, guest)]);
+export async function runSourceFor(
+  dir: string,
+  date: string,
+  codes: readonly string[],
+  guest: boolean,
+  classFocus?: string,
+): Promise<RunSource> {
+  const [source, picker] = await Promise.all([buildRunSource(dir, date, codes), dayPicker(dir, date, guest, Date.now(), classFocus)]);
   return picker && sameCodes(codes, picker.defaults)
     ? { ...source, catalog: { ...source.catalog, note: { ...picker.note } } }
     : source;
@@ -255,9 +281,14 @@ export class MorningMarket {
   #sealed = false;
   readonly #kept = new Map<string, Promise<unknown>>();
   readonly #missed = new Map<string, () => Promise<unknown>>();
+  readonly #setting: () => ClassLessonSetting | null;
+  readonly #now: () => number;
 
-  constructor(dir: string) {
+  /** `classLesson` and `now` are for tests: by default the class lesson file and the real clock. */
+  constructor(dir: string, options: { classLesson?: () => ClassLessonSetting | null; now?: () => number } = {}) {
     this.dir = dir;
+    this.#setting = options.classLesson ?? (() => readClassLesson());
+    this.#now = options.now ?? Date.now;
   }
 
   #get<T>(key: string, load: () => Promise<T>): Promise<T> {
@@ -278,8 +309,37 @@ export class MorningMarket {
     return this.#get("days", () => listLessonDays(this.dir));
   }
 
+  /**
+   * The teacher's class lesson (2026-11-29) when it is in force for this request: before its `until`, on an open day,
+   * on a stock a run can start on that day. Read once per request, like everything else here; null otherwise. Every
+   * advance asks (its run's wording depends on it), so this never lists the days: without a setting it costs one stat
+   * of the file, with one the day's cached checks.
+   */
+  classLesson(): Promise<ClassLessonSetting | null> {
+    return this.#get("class", async () => {
+      const setting = await this.#classSetting();
+      return setting && (await classFocusStock(this.dir, setting.date, setting.focusCode)) ? setting : null;
+    });
+  }
+
+  /** The setting while it is in its time, not yet checked against the market. */
+  #classSetting(): Promise<ClassLessonSetting | null> {
+    return this.#get("class-setting", async () => {
+      const setting = this.#setting();
+      return this.dir && classLessonCurrent(setting, this.#now()) ? setting : null;
+    });
+  }
+
+  /** The class lesson's 主角股 when `date` is its day (another day's request never checks the class day). */
+  async #classFocus(date: string): Promise<string | undefined> {
+    if ((await this.#classSetting())?.date !== date) return undefined;
+    return (await this.classLesson())?.focusCode;
+  }
+
   picker(date: string, guest: boolean): Promise<LessonPicker | null> {
-    return this.#get(`picker|${guest}|${date}`, () => dayPicker(this.dir, date, guest));
+    return this.#get(`picker|${guest}|${date}`, async () =>
+      dayPicker(this.dir, date, guest, Date.now(), await this.#classFocus(date)),
+    );
   }
 
   /** The catalog shown before a run, from this audience's picker of the day. */
@@ -288,7 +348,9 @@ export class MorningMarket {
   }
 
   runSource(date: string, codes: readonly string[], guest: boolean): Promise<RunSource> {
-    return this.#get(`source|${guest}|${date}|${codes.join(",")}`, () => runSourceFor(this.dir, date, codes, guest));
+    return this.#get(`source|${guest}|${date}|${codes.join(",")}`, async () =>
+      runSourceFor(this.dir, date, codes, guest, await this.#classFocus(date)),
+    );
   }
 
   book(date: string, code: string, cell: number): ReturnType<typeof runBookCell> {

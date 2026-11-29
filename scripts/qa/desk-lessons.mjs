@@ -176,7 +176,9 @@ await check("1-picker-api", async () => {
     }
     if (picker.note.title !== want.title) problems.push(`${date}: title 「${picker.note.title}」, not 「${want.title}」`);
     if (picker.note.detail !== want.detail) problems.push(`${date}: detail 「${picker.note.detail}」, not 「${want.detail}」`);
-    if (picker.defaults.join() !== want.defaults.join()) problems.push(`${date}: defaults ${picker.defaults.join(",")}, not ${want.defaults.join(",")}`);
+    // The 主角股 opens the list since 2026-11-29: the same stocks, in any order.
+    if ([...picker.defaults].sort().join() !== [...want.defaults].sort().join()) problems.push(`${date}: defaults ${picker.defaults.join(",")}, not ${want.defaults.join(",")}`);
+    if (picker.defaults[0] !== picker.focus?.code) problems.push(`${date}: the list opens on ${picker.defaults[0]}, not the focus ${picker.focus?.code}`);
     if (picker.booksAvailable !== want.books || picker.taiexAvailable !== want.taiex)
       problems.push(`${date}: books ${picker.booksAvailable}, taiex ${picker.taiexAvailable}`);
     const codes = picker.symbols.map((symbol) => symbol.code);
@@ -211,7 +213,7 @@ await check("1-picker-desk", async () => {
       seen[date] = { title, details, chosen: chosen.length };
       if (title !== want.title) problems.push(`${date}: the desk says 「${title}」, not 「${want.title}」`);
       if ((details[0] ?? null) !== want.detail || details.length > 1) problems.push(`${date}: the detail line is ${JSON.stringify(details)}, not 「${want.detail}」`);
-      if (chosen.join() !== want.defaults.join()) problems.push(`${date}: the desk starts with ${chosen.length} stocks, not the ${want.defaults.length} defaults`);
+      if ([...chosen].sort().join() !== [...want.defaults].sort().join()) problems.push(`${date}: the desk starts with ${chosen.length} stocks, not the ${want.defaults.length} defaults`);
       await page.screenshot({ path: `${out}1-picker-${date}.png` });
     }
     if (session.errors.length) problems.push(`page errors: ${session.errors.join("; ")}`);
@@ -494,7 +496,7 @@ await check("7-guest-no-list", async () => {
       if (note.title !== GUEST_TITLE || note.detail !== null) problems.push(`${body.url}: the guest's note is ${JSON.stringify(note)}`);
     if (data?.picker) {
       pickersSeen++;
-      if (data.picker.defaults.join() !== FIXTURE.top[data.picker.date]?.join()) problems.push(`${body.url}: the guest's defaults are ${data.picker.defaults.join(",")}, not the day's default 20`);
+      if ([...data.picker.defaults].sort().join() !== FIXTURE.top[data.picker.date]?.join()) problems.push(`${body.url}: the guest's defaults are ${data.picker.defaults.join(",")}, not the day's default 20`);
     }
   }
   if (api.length < 5) problems.push(`only ${api.length} API replies were seen`);

@@ -3,8 +3,8 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { classPassFile, classPassTokenHash, checkClassPass, readClassPasses, type ClassPass } from "./class-pass.server.ts";
-import { classPassOf } from "./class-pass-copy.ts";
+import { classPassCheckReply, classPassFile, classPassTokenHash, checkClassPass, readClassPasses, type ClassPass } from "./class-pass.server.ts";
+import { classPassClosedLine, classPassOf, parseClassPassStatus } from "./class-pass-copy.ts";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWx";
 const CLOSES = Date.parse("2026-11-18T00:00:00+08:00");
@@ -66,4 +66,26 @@ test("only /join/<token> is a class link", () => {
   assert.equal(classPassOf(`/join/${TOKEN}/`), TOKEN);
   for (const path of ["/join", "/join/", "/join/short", `/join/${TOKEN}/more`, `/morning`, `/x/join/${TOKEN}`])
     assert.equal(classPassOf(path), null);
+});
+
+// 2026-11-29: the class link is looked at before its form, so an old week's QR says it is closed at once.
+test("a look at the link answers open with its label, closed with when, or no link; never the token", () => {
+  assert.deepEqual(classPassCheckReply(TOKEN, CLOSES - 1, [pass]), { status: "open", label: "11/17 週二課程" });
+  assert.deepEqual(classPassCheckReply(TOKEN, CLOSES, [pass]), { status: "expired", label: "11/17 週二課程", closedAt: "2026-11-17T16:00:00.000Z" });
+  for (const token of ["AbCdEfGhIjKlMnOpQrStUvWy", "short", 42, undefined])
+    assert.deepEqual(classPassCheckReply(token, CLOSES - 1, [pass]), { status: "invalid" });
+  const json = JSON.stringify([classPassCheckReply(TOKEN, CLOSES - 1, [pass]), classPassCheckReply(TOKEN, CLOSES, [pass])]);
+  assert.ok(!json.includes(TOKEN) && !json.includes(pass.tokenHash));
+});
+
+test("the closed link's words, and only well-formed answers are used", () => {
+  assert.equal(classPassClosedLine("11/24 週二課程", "2026-11-24T16:00:00.000Z"), "11/24 週二課程的連結在 11/25 00:00 關閉。");
+  assert.equal(classPassClosedLine("11/24 週二課程", ""), "11/24 週二課程的連結已經關閉。");
+  assert.deepEqual(parseClassPassStatus({ status: "open", label: "12/1 週二課程" }), { status: "open", label: "12/1 週二課程" });
+  assert.deepEqual(parseClassPassStatus({ status: "expired", label: "11/24 週二課程", closedAt: "2026-11-24T16:00:00.000Z" }),
+    { status: "expired", label: "11/24 週二課程", closedAt: "2026-11-24T16:00:00.000Z" });
+  assert.deepEqual(parseClassPassStatus({ status: "expired" }), { status: "expired", label: "這次課程", closedAt: "" });
+  assert.deepEqual(parseClassPassStatus({ status: "invalid", label: "x" }), { status: "invalid" });
+  for (const body of [null, "open", {}, { ok: false, reason: "嘗試太多次，稍後再試" }, { status: "ok" }])
+    assert.equal(parseClassPassStatus(body), null, JSON.stringify(body));
 });

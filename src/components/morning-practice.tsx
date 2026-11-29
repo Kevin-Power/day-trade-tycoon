@@ -588,13 +588,15 @@ function MorningLesson({
   );
   const onDesk = (value: string | undefined) =>
     Boolean(value && catalog?.symbols.some((symbol) => symbol.code === value));
-  // The stock shown: the one picked, else the run's 主角股, else the first (a stock left out of the picked list in
-  // a new plan's preview is never shown).
+  // The stock shown: the one picked, else the run's 主角股, else (before a run) the day's 主角股 from the picker
+  // (2026-11-29), else the first (a stock left out of the picked list in a new plan's preview is never shown).
   const code = onDesk(selected)
     ? selected
     : onDesk(session?.plan.focusCode)
       ? session!.plan.focusCode
-      : (catalog?.symbols[0]?.code ?? "");
+      : showPlan && onDesk(picker?.focus?.code)
+        ? picker!.focus!.code
+        : (catalog?.symbols[0]?.code ?? "");
   const singlePane = layout === "phone" || layout === "senior";
   // The 江波圖's scale: the device's own choice once mounted, else 放大 on phones and ±10% on desks.
   const [storedScale, setStoredScale] = useState<string | null>(null);
@@ -1629,6 +1631,7 @@ function MorningLesson({
                           catalog.lessonId + ":" + (session?.id ?? "first") + ":" + selectedExercise
                         }
                         symbols={picker ? catalog.symbols : []}
+                        defaultFocus={picker?.focus?.code}
                         exerciseId={selectedExercise}
                         busy={Boolean(busy)}
                         guest={guest}

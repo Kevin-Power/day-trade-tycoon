@@ -150,6 +150,17 @@ test('real HTTP guest flow: gate-only guest accounts, start-to-consent, practice
       { id: 'today', label: 'test class', tokenHash: classPassTokenHash(passToken), expiresAt: new Date(passCloses).toISOString() },
       { id: 'past', label: 'test class', tokenHash: classPassTokenHash(closedToken), expiresAt: new Date(Date.now() - 1000).toISOString() },
     ] }));
+    // 2026-11-29: the link is looked at first; a look never enters (no cookie), whatever it finds.
+    const look = (token) => request('/api/gate?check=pass', { method: 'POST', data: { pass: token, check: true }, jar: newJar() });
+    const openLook = await look(passToken);
+    assert.equal(openLook.status, 200); assert.deepEqual(openLook.body, { status: 'open', label: 'test class' });
+    assert.equal(openLook.headers.getSetCookie().length, 0);
+    const closedLook = await look(closedToken);
+    assert.equal(closedLook.body.status, 'expired'); assert.equal(closedLook.body.label, 'test class'); assert.ok(Date.parse(closedLook.body.closedAt) < Date.now());
+    assert.equal(closedLook.headers.getSetCookie().length, 0);
+    assert.deepEqual((await look(randomBytes(18).toString('base64url'))).body, { status: 'invalid' });
+    assert.equal((await request('/api/gate', { method: 'POST', data: { pass: passToken, check: true }, jar: newJar() })).status, 400, 'a look says so in its query too');
+    assert.equal((await request('/api/gate?check=pass', { method: 'POST', data: { password: 'x' }, jar: newJar() })).status, 400, 'a look never checks a code');
     const passJar = newJar();
     const opened = await request('/api/gate', { method: 'POST', data: { pass: passToken }, jar: passJar });
     assert.equal(opened.status, 200);
@@ -169,14 +180,16 @@ test('real HTTP guest flow: gate-only guest accounts, start-to-consent, practice
     const picker = initial.body.picker;
     assert.equal(picker.lessonId, 'fubon-20261027-am');
     assert.equal(picker.note.title, '預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下'); assert.equal(picker.note.detail, null);
-    assert.deepEqual(picker.defaults, FIXTURE.top['2026-10-27'], 'a guest starts with the day\'s default 20');
+    // 2026-11-29: the recommended 主角股 opens the list, the rest by code.
+    assert.deepEqual([...picker.defaults].sort(), FIXTURE.top['2026-10-27'], 'a guest starts with the day\'s default 20');
+    assert.equal(picker.defaults[0], picker.focus.code); assert.equal(picker.focus.by, 'recommended');
     assert.deepEqual(initial.body.catalog.symbols.map(symbol => symbol.code), picker.defaults);
     assert.deepEqual(initial.body.catalog.note, picker.note);
     for (const lesson of ['fubon-20261022-am', 'fubon-20261021-am']) {
       const other = await request('/api/morning?lesson=' + lesson, { jar: guest });
       assert.equal(other.status, 200);
       assert.equal(other.body.picker.note.title, '預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下', lesson + ': the same wording on every day');
-      assert.deepEqual(other.body.picker.defaults, FIXTURE.top[other.body.picker.date]);
+      assert.deepEqual([...other.body.picker.defaults].sort(), FIXTURE.top[other.body.picker.date]);
     }
 
     stage = 'guest practice after accepting the statement on start';
@@ -195,7 +208,7 @@ test('real HTTP guest flow: gate-only guest accounts, start-to-consent, practice
     const second = await post(guest, nextAction(state, 'advance', { view: code }));
     state = second.body.state;
     assert.equal(state.cursor, 2); assert.equal(state.fills.length, 1);
-    assert.deepEqual(Object.keys(second.body.delta.trades).sort(), picker.defaults);
+    assert.deepEqual(Object.keys(second.body.delta.trades).sort(), [...picker.defaults].sort());
     assert.equal((await profileRpc(guest)).ok, false, 'A guest must not create a classroom profile');
     t.diagnostic('guest practice: start refused until the statement is accepted, then orders fill normally; no classroom profile');
 

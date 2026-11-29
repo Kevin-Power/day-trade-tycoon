@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
+import type { ClassPassStatus } from "./class-pass-copy.ts";
 
 /**
  * Class passes (2026-11-14, for 石大哥's Tuesday class): a link a teacher hands out as a QR code that opens the
@@ -60,14 +61,31 @@ export function readClassPasses(file = classPassFile()): ClassPass[] {
   }
 }
 
-export function checkClassPass(token: unknown, now = Date.now(), passes = readClassPasses()): ClassPassCheck {
-  if (typeof token !== "string" || !CLASS_PASS_TOKEN.test(token)) return { ok: false, reason: "invalid" };
+/** The pass a token belongs to, and whether it is still open; "invalid" when it is no pass at all. */
+function findClassPass(token: unknown, now: number, passes: readonly ClassPass[]): { pass: ClassPass; open: boolean } | null {
+  if (typeof token !== "string" || !CLASS_PASS_TOKEN.test(token)) return null;
   const wanted = Buffer.from(classPassTokenHash(token));
   const pass = passes.find((item) => {
     const stored = Buffer.from(item.tokenHash);
     return stored.length === wanted.length && timingSafeEqual(stored, wanted);
   });
-  if (!pass) return { ok: false, reason: "invalid" };
-  if (now >= pass.expiresAt) return { ok: false, reason: "expired" };
-  return { ok: true, pass };
+  return pass ? { pass, open: now < pass.expiresAt } : null;
+}
+
+export function checkClassPass(token: unknown, now = Date.now(), passes = readClassPasses()): ClassPassCheck {
+  const found = findClassPass(token, now, passes);
+  if (!found) return { ok: false, reason: "invalid" };
+  if (!found.open) return { ok: false, reason: "expired" };
+  return { ok: true, pass: found.pass };
+}
+
+/**
+ * POST /api/gate?check=pass `{ pass, check: true }` (2026-11-29): what the class link's screen shows before its form, without
+ * entering. The pass's label and closing time go only to a request holding its token; never the token or its hash.
+ */
+export function classPassCheckReply(token: unknown, now = Date.now(), passes = readClassPasses()): ClassPassStatus {
+  const found = findClassPass(token, now, passes);
+  if (!found) return { status: "invalid" };
+  if (found.open) return { status: "open", label: found.pass.label };
+  return { status: "expired", label: found.pass.label, closedAt: new Date(found.pass.expiresAt).toISOString() };
 }

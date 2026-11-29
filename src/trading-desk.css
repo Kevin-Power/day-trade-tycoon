@@ -764,6 +764,17 @@ html:has(.trading-desk) #app {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* 2026-11-29 (class 12/1): 「講師指定：11/27（五）台達電」, in view folded or not. */
+.trading-desk .td-picker-class {
+  padding: 6px 10px;
+  color: var(--td-fg);
+  background: var(--td-accent-wash);
+  border-left: 3px solid var(--td-accent);
+  border-radius: var(--td-radius);
+  font-size: 15px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .trading-desk .td-picker-note-detail,
 .trading-desk .td-picker-empty,
 .trading-desk .td-picker-count {
