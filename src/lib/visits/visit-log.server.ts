@@ -129,6 +129,8 @@ export function cleanPath(value: unknown): string | undefined {
   if (typeof value !== "string" || !value.startsWith("/")) return undefined;
   const path = value.split(/[?#]/)[0].slice(0, 160);
   if (path.startsWith("/join/")) return "/join/…";
+  // 2026-11-29 (石大哥 講師平台): a teacher link's token never reaches a log either.
+  if (path.startsWith("/coach/")) return "/coach/…";
   return path
     .split("/")
     .map((part) => (/^[\w-]{16,}$/.test(part) || /^\d{4,}$/.test(part) ? ":id" : part))

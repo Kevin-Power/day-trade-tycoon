@@ -179,7 +179,10 @@ export const resetLimits = new GateRateLimiter(60, 600_000, 200);
 
 export async function resetStudentPasswordWith(input: {
   sql: Sql;
-  caller: StaffCaller;
+  /** The signed-in account, if any (a teacher-link device has none). */
+  caller: StaffCaller | null;
+  /** 2026-11-29 (石大哥 講師平台): an open teacher link on this device (checked by classToolsMiddleware). */
+  link?: { passId: string } | null;
   email: unknown;
   config: TeacherConfig;
   writer: PasswordWriter;
@@ -187,10 +190,12 @@ export async function resetStudentPasswordWith(input: {
   generate?: () => string;
   log?: Pick<Console, "info" | "warn">;
 }): Promise<ResetResult> {
-  const { sql, caller, config, writer, limiter = resetLimits, generate = generateResetPassword, log = console } = input;
-  if (!(await staffAccess(sql, caller, config)))
-    return { ok: false, code: "forbidden", message: RESET_MESSAGES.forbidden };
-  if (!limiter.take(caller.id)) return { ok: false, code: "busy", message: RESET_MESSAGES.busy };
+  const { sql, caller, link, config, writer, limiter = resetLimits, generate = generateResetPassword, log = console } = input;
+  const staff = caller ? await staffAccess(sql, caller, config) : null;
+  if (!staff && !link) return { ok: false, code: "forbidden", message: RESET_MESSAGES.forbidden };
+  // Who reset it, for the log and the limit: the account, or the teacher link by its id (never its token).
+  const by = staff && caller ? caller.id : `teacher-link:${link?.passId ?? ""}`;
+  if (!limiter.take(by)) return { ok: false, code: "busy", message: RESET_MESSAGES.busy };
   if (!normalizeAccountEmail(input.email))
     return { ok: false, code: "invalid-email", message: RESET_MESSAGES.invalidEmail };
   const target = await findResetTarget(sql, input.email, config);
@@ -206,6 +211,6 @@ export async function resetStudentPasswordWith(input: {
     // The new password already works; an old session elsewhere simply stays until it expires.
     log.warn("[staff] password reset: old sessions not revoked", { target: target.id });
   }
-  log.info("[staff] password reset", { target: target.id, by: caller.id });
+  log.info("[staff] password reset", { target: target.id, by });
   return { ok: true, password, name: target.name };
 }

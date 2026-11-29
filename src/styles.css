@@ -9,6 +9,7 @@
 @import "./academy-finish.css";
 @import "./classroom-refresh.css";
 @import "./trading-desk.css";
+@import "./coach.css";
 @source "./**/*.{ts,tsx}";
 
 @theme {

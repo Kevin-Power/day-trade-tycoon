@@ -1,6 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
-import { authMiddleware } from "@/lib/auth/middleware";
+import { classToolsMiddleware } from "@/lib/class-tools-middleware";
 
 // POST keeps the email out of URLs and request logs; the handlers import their server code lazily.
 const emailInput = z.object({ email: z.string().max(320) }).strict();
@@ -26,9 +26,10 @@ export const checkAccountEmail = createServerFn({ method: "POST" })
 /**
  * 2026-11-29 (class 12/1): 忘記密碼 means 「找講師」 (the site sends no mail). A teacher or the site owner gives a learner
  * a new password, shown once; the learner's other sessions are signed out. Teachers and the owner cannot be reset here.
+ * 2026-11-29 (石大哥 講師平台): a device holding an open teacher link (/coach, no account) may too.
  */
 export const resetStudentPassword = createServerFn({ method: "POST" })
-  .middleware([authMiddleware])
+  .middleware([classToolsMiddleware])
   .inputValidator(emailInput)
   .handler(async ({ data, context }) => {
     const { getSql } = await import("@/lib/db");
@@ -39,6 +40,7 @@ export const resetStudentPassword = createServerFn({ method: "POST" })
     return resetStudentPasswordWith({
       sql: await getSql(),
       caller: context.user,
+      link: context.link,
       email: data.email,
       config: teacherConfig(),
       writer: betterAuthPasswordWriter(await auth.$context),

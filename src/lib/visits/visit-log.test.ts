@@ -109,6 +109,8 @@ test("lines go to one file a Taipei day; with no log folder nothing is written",
 
 test("an error line keeps the message and page without addresses, tokens or ids", () => {
   assert.equal(cleanPath("/join/AbCdEfGhIjKlMnOpQrStUvWx?openExternalBrowser=1"), "/join/…");
+  assert.equal(cleanPath("/coach/AbCdEfGhIjKlMnOpQrStUvWxYz012345?openExternalBrowser=1"), "/coach/…");
+  assert.equal(cleanPath("/coach"), "/coach");
   assert.equal(cleanPath("/session/0f3a9c2e-1b2c-4d5e-8f90-123456789abc/review"), "/session/:id/review");
   assert.equal(cleanPath("https://example.com/"), undefined);
   assert.equal(cleanMessage("Failed for kevin@example.com at /api/x?token=abc 12345678"), "Failed for <email> at /api/x?… <n>");
