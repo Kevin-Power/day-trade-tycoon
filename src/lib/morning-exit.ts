@@ -1,6 +1,8 @@
 // 自動出場 (2026-11-02, 石大哥 via the owner): the plan sets 停利 and 停損 before the run starts; once a buy fills,
-// the classroom sells the whole holding at market when a real trade reaches either price. Pure: no I/O, no clock.
-import type { MorningExitPlan, MorningFill, MorningPositionExit } from "./morning.ts";
+// the classroom sells the whole holding when a real trade reaches either price: 停損 at market, 停利 as a limit at the
+// 停利 price (2026-11-29, class 12/1: a market 停利 of several lots filled under 最低獲利檔 and lost money). Pure: no
+// I/O, no clock.
+import type { MorningExitPlan, MorningFill, MorningOrder, MorningPositionExit } from "./morning.ts";
 import { commission, DAYTRADE_TAX, formatPrice, LOT_SHARES, limitDown, limitUp, roundToTick, stepTick } from "./market/ticks.ts";
 import { fillPriceText } from "./morning-ledger.ts";
 
@@ -18,6 +20,49 @@ export type ExitKind = "takeProfit" | "stopLoss";
 export const EXIT_NAME = { takeProfit: "停利", stopLoss: "停損" } as const satisfies Record<ExitKind, string>;
 /** A learner's waiting order of a stock gives way when the stock's exit fires. */
 export const EXIT_CANCEL = "自動出場時取消這檔的委託";
+/** A 停利 limit still waiting for its lots gives way to the 停損's market sell when a trade reaches the 停損. */
+export const STOP_SWITCH_CANCEL = "觸到停損，改市價賣出";
+/** How each 觸價單 sells once it fires: 停利 at its own price (never lower), 停損 at market. */
+export const EXIT_SELL = { takeProfit: "限價", stopLoss: "市價" } as const satisfies Record<ExitKind, string>;
+
+/** The run's waiting orders are cancelled when the learner sells everything at the 10:00 stop or the 10:30 end. */
+export const SELL_ALL_CANCEL = "全部賣出時取消尚未成交委託";
+
+/**
+ * How the desk names a sell the classroom made, by what it was (2026-11-29): the 觸價單 that sent it, or 「觸價」 for a
+ * 停利 that lost money all the same (a safety net: since 停利 sells at its own price it should not happen), so a loss
+ * is never called 停利; or one stock's sale of the learner's 全部賣出. The learner's other sells have none.
+ */
+export type SellKind = ExitKind | "trigger" | "sellAll";
+/** The fill notice's label. */
+export const SELL_NOTICE = {
+  takeProfit: "停利出場",
+  stopLoss: "停損出場",
+  trigger: "觸價出場",
+  sellAll: "全部賣出",
+} as const satisfies Record<SellKind, string>;
+/** How 快訊 and the read-aloud begin. */
+export const SELL_ALERT = {
+  takeProfit: "自動停利成交",
+  stopLoss: "自動停損成交",
+  trigger: "觸價出場成交",
+  sellAll: "全部賣出成交",
+} as const satisfies Record<SellKind, string>;
+/** A sell's kind from its order and its result (fees and tax included); null: the learner's own sell. */
+export function sellKindOf(
+  order: Pick<MorningOrder, "auto" | "sellAll"> | undefined,
+  result: number | undefined,
+): SellKind | null {
+  if (order?.sellAll) return "sellAll";
+  const auto = order?.auto;
+  if (!auto) return null;
+  return auto === "takeProfit" && result !== undefined && Math.round(result) < 0 ? "trigger" : auto;
+}
+
+/** What a fired 觸價單 sells at: 「限價 1115 賣出」 (停利, at its price) or 「市價賣出」 (停損). */
+export function exitSellText(kind: ExitKind, price: number | null | undefined): string {
+  return kind === "takeProfit" && price != null ? `限價 ${formatPrice(price)} 賣出` : "市價賣出";
+}
 
 /**
  * The plan's exit as the ticks it takes: a plan saved with the percentages before 2026-11-09 (or anything off the
@@ -150,8 +195,8 @@ export function takeProfitExampleText(ticks: number): string {
 }
 
 /**
- * A holding's waiting 觸價單: when a trade reaches `price`, the classroom sells the whole holding at market. `note`
- * is what is said beside its price (exitNote).
+ * A holding's waiting 觸價單: when a trade reaches `price`, the classroom sells the whole holding (exitSellText).
+ * `note` is what is said beside its price (exitNote).
  */
 export type TriggerOrder = {
   code: string;
@@ -194,6 +239,33 @@ export function triggerOrders(
 }
 
 /**
+ * The 觸價單 still waiting to fire in a run (2026-11-29): none once the run is over, and none of a holding whose
+ * 停利 or 停損 has already fired and whose sell is waiting for its lots (that sell is listed instead, firingExits).
+ */
+export function waitingTriggers(session: {
+  positions: Parameters<typeof triggerOrders>[0];
+  orders: readonly Pick<MorningOrder, "status" | "auto" | "code">[];
+  completed?: boolean;
+}): TriggerOrder[] {
+  if (session.completed) return [];
+  const firing = new Set(firingExits(session.orders).map((order) => order.code));
+  return triggerOrders(session.positions.filter((position) => !firing.has(position.code)));
+}
+
+/** The classroom's 自動出場 sells that fired and still wait for their lots (one at most per stock). */
+export function firingExits<T extends Pick<MorningOrder, "status" | "auto" | "code">>(
+  orders: readonly T[],
+): (T & { auto: ExitKind })[] {
+  return orders.filter((order): order is T & { auto: ExitKind } => order.status === "pending" && Boolean(order.auto));
+}
+
+/** A fired 觸價單's sell waiting for its lots: 「停利 限價 1115 賣出」, 「停損 市價賣出」. */
+export function firingExitText(order: Pick<MorningOrder, "auto" | "limitPrice">): string {
+  const kind = order.auto ?? "stopLoss";
+  return `${EXIT_NAME[kind]} ${exitSellText(kind, order.limitPrice)}`;
+}
+
+/**
  * A holding's two prices from its average cost: 停利 is 最低獲利檔 (coverPrice of the holding's `shares` and paid
  * `buyFees`; without them, one lot and its own fee) moved up the plan's ticks; 停損 is the plan's ticks under the
  * first tick at or over the cost, so it is exactly that many ticks away (exitTicks). Both step across price bands.
@@ -219,6 +291,85 @@ export function exitPrices(
   };
 }
 
+/** One side of exitMoney: the 觸價單's price, about what selling there makes or loses, and that as % of the buy. */
+export type ExitMoneySide = { price: number; money: number; pct: number };
+
+/**
+ * About what a buy of `lots` at `price` makes or loses if its 停損 or 停利 sells it (2026-11-29, class 12/1: 停損 is a
+ * number of ticks, so on a pricey stock 10 檔 is −4.5% and 5 張 about −250,000, and nothing said so before the buy):
+ * the buy's fee, the sale's fee and the 當沖 tax included, the prices as the engine would arm them for this buy alone.
+ * Approximate: 停損 sells at market and can fill lower. A side is null past the day's limit; all of it is null without
+ * a price (no trade yet) or with 自動出場 off.
+ */
+export function exitMoney(input: {
+  price: number | null;
+  lots: number;
+  previousClose: number;
+  exit: MorningExitPlan | undefined;
+}): { stopLoss: (ExitMoneySide & { ticks: number }) | null; takeProfit: ExitMoneySide | null } | null {
+  const { price, lots, previousClose, exit } = input;
+  if (price === null || !exit || !Number.isFinite(price) || price <= 0 || !(lots >= 1)) return null;
+  const plan = exitPlanOf(exit);
+  const shares = lots * LOT_SHARES;
+  const paid = Math.round(price * shares * 100) / 100;
+  const buyFee = commission(paid);
+  const prices = exitPrices(price, plan, previousClose, { shares, buyFees: buyFee });
+  const side = (at: number | null): ExitMoneySide | null => {
+    if (at === null) return null;
+    const sale = Math.round(at * shares * 100) / 100;
+    const result = sale - commission(sale) - Math.round(sale * DAYTRADE_TAX) - paid - buyFee;
+    return { price: at, money: Math.round(result), pct: (result / paid) * 100 };
+  };
+  const stopLoss = side(prices.stopLoss);
+  return { stopLoss: stopLoss && { ...stopLoss, ticks: plan.stopLossTicks }, takeProfit: side(prices.takeProfit) };
+}
+
+/** Whole dollars with their sign: 「-25,000」, 「+8,400」. */
+function signedDollars(value: number): string {
+  const whole = Math.round(value);
+  return `${whole > 0 ? "+" : whole < 0 ? "-" : ""}${Math.abs(whole).toLocaleString("zh-TW")}`;
+}
+
+/**
+ * The phone trade bar's line (2026-11-29): 「停損 10 檔 ≈ -25,000」 and 「停利 ≈ +8,400」, each null when that side
+ * has none.
+ */
+export function exitMoneyParts(money: ReturnType<typeof exitMoney>): { stopLoss: string | null; takeProfit: string | null } {
+  return {
+    stopLoss: money?.stopLoss ? `停損 ${money.stopLoss.ticks} 檔 ≈ ${signedDollars(money.stopLoss.money)}` : null,
+    takeProfit: money?.takeProfit ? `停利 ≈ ${signedDollars(money.takeProfit.money)}` : null,
+  };
+}
+
+/**
+ * The confirm card's rows: 「若停損出場」 「約 -25,000 元（-2.5%）」 and 「若停利出場」 「約 +8,400 元」, the sides there are.
+ */
+export function exitMoneyRows(
+  money: ReturnType<typeof exitMoney>,
+): { label: string; value: string; tone: "down" | "up" }[] {
+  return [
+    ...(money?.stopLoss
+      ? [
+          {
+            label: "若停損出場",
+            value: `約 ${signedDollars(money.stopLoss.money)} 元（${money.stopLoss.pct < 0 ? "-" : "+"}${Math.abs(money.stopLoss.pct).toFixed(1)}%）`,
+            tone: "down" as const,
+          },
+        ]
+      : []),
+    ...(money?.takeProfit
+      ? [{ label: "若停利出場", value: `約 ${signedDollars(money.takeProfit.money)} 元`, tone: "up" as const }]
+      : []),
+  ];
+}
+
+/** The same in one line: 「若停損出場：約 -25,000 元（-2.5%）；若停利出場：約 +8,400 元」; "" with neither side. */
+export function exitMoneyText(money: ReturnType<typeof exitMoney>): string {
+  return exitMoneyRows(money)
+    .map((row) => `${row.label}：${row.value}`)
+    .join("；");
+}
+
 /** Which exit a trade at `price` fires, if any. */
 export function exitTrigger(
   exit: { takeProfit: number | null; stopLoss: number | null },
@@ -231,14 +382,15 @@ export function exitTrigger(
 
 /**
  * The 行情 stamp's line under a holding's 成本 (2026-11-08, the owner: the phone's one screen should say where the
- * system sells): the waiting 觸價單 as 「停利 1485」「停損 1448」, or, while one has fired and its market sell waits
- * for volume, 「停利觸發 · 市價賣出中」. Nothing without an exit.
+ * system sells): the waiting 觸價單 as 「停利 1485」「停損 1448」, or, while one has fired and its sell waits for
+ * volume, 「停利觸發 · 限價賣出中」 (at the 停利 price since 2026-11-29) or 「停損觸發 · 市價賣出中」. Nothing without an
+ * exit.
  */
 export function exitStampParts(
   exit: MorningPositionExit | undefined,
   firing: ExitKind | null | undefined,
 ): { kind: ExitKind; text: string }[] {
-  if (firing) return [{ kind: firing, text: `${EXIT_NAME[firing]}觸發 · 市價賣出中` }];
+  if (firing) return [{ kind: firing, text: `${EXIT_NAME[firing]}觸發 · ${EXIT_SELL[firing]}賣出中` }];
   if (!exit) return [];
   return [
     ...(exit.takeProfit == null ? [] : [{ kind: "takeProfit" as const, text: `停利 ${formatPrice(exit.takeProfit)}` }]),

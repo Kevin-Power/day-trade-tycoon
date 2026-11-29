@@ -3,7 +3,16 @@
 // price is reached the screen should say 成交 at once; during a trade there is no time to keep opening 庫存 or 委託.
 // Pure: the caller passes two views of the run, the last one announced and the one now.
 import type { MorningState } from "./morning.ts";
-import { EXIT_CANCEL, EXIT_NAME, triggerOrders } from "./morning-exit.ts";
+import {
+  EXIT_CANCEL,
+  EXIT_NAME,
+  SELL_ALL_CANCEL,
+  SELL_NOTICE,
+  sellKindOf,
+  STOP_SWITCH_CANCEL,
+  triggerOrders,
+  type SellKind,
+} from "./morning-exit.ts";
 import { formatPrice } from "./market/ticks.ts";
 import { fillPriceText } from "./morning-ledger.ts";
 import { positionMark, type QuoteTone } from "./morning-quote.ts";
@@ -14,8 +23,8 @@ type Position = MorningState["positions"][number];
 export type OrderNoticeView = Pick<MorningState, "id" | "fills" | "orders" | "positions">;
 export type OrderNotice = {
   id: string;
-  /** 停利出場／停損出場: the classroom's 自動出場 sell (morning-exit.ts). */
-  label: "成交" | "未成交" | "停利出場" | "停損出場";
+  /** 停利出場／停損出場／觸價出場: the classroom's 自動出場 sell, named by what it was (morning-exit.ts SELL_NOTICE). */
+  label: "成交" | "未成交" | (typeof SELL_NOTICE)[SellKind];
   text: string;
   /** A sell's result: 「這筆 +38,422」, fees and tax included. */
   result?: { text: string; tone: QuoteTone };
@@ -24,9 +33,17 @@ export type OrderNotice = {
 };
 
 /**
- * Endings that need no notice: the learner's own, and a sell that gave way to 自動出場 (whose fill is said instead).
+ * Endings that need no notice: the learner's own (全部賣出 included), a sell that gave way to 自動出場, and a 停利 limit
+ * that gave way to the 停損's market sell (whose fills are said instead).
  */
-const OWN_ENDINGS = new Set(["由學員取消", "結束練習時取消尚未成交委託", "放棄這局時取消尚未成交委託", EXIT_CANCEL]);
+const OWN_ENDINGS = new Set([
+  "由學員取消",
+  "結束練習時取消尚未成交委託",
+  "放棄這局時取消尚未成交委託",
+  SELL_ALL_CANCEL,
+  EXIT_CANCEL,
+  STOP_SWITCH_CANCEL,
+]);
 const cents = (value: number) => Math.round(value * 100) / 100;
 const toneOf = (value: number): QuoteTone => (value > 0 ? "up" : value < 0 ? "down" : "flat");
 
@@ -70,6 +87,21 @@ function replayFills(fills: readonly Fill[]): {
   return { results, held };
 }
 
+/** Each sell the classroom made, by fill id, named by what it was (morning-exit.ts sellKindOf). */
+export function sellKinds(view: Pick<MorningState, "fills" | "orders">): Map<string, SellKind> {
+  const results = sellResults(view.fills);
+  const kinds = new Map<string, SellKind>();
+  for (const fill of view.fills) {
+    if (fill.side !== "sell") continue;
+    const kind = sellKindOf(
+      view.orders.find((order) => order.id === fill.id),
+      results.get(fill.id),
+    );
+    if (kind) kinds.set(fill.id, kind);
+  }
+  return kinds;
+}
+
 /**
  * What became of the learner's orders between two views of one run: each new fill, then each waiting order the
  * classroom closed without one. A first view, or another run, announces nothing that was already there.
@@ -83,15 +115,34 @@ export function orderNotices(
   const notices: OrderNotice[] = [];
   const announced = new Set(before.fills.map((fill) => fill.id));
   const results = sellResults(after.fills);
+  // 全部賣出 of several stocks is one notice (the desk shows the newest only): 「賣出 2 檔共 7 張」, 「合計 …」.
+  const soldAll = after.fills.filter(
+    (fill) => !announced.has(fill.id) && after.orders.find((order) => order.id === fill.id)?.sellAll,
+  );
   for (const fill of after.fills) {
     if (announced.has(fill.id)) continue;
     const text = `${fill.side === "buy" ? "買進" : "賣出"} ${names[fill.code] ?? fill.code} ${fill.shares / 1000} 張 @ ${fillPriceText(fill.price)}`;
-    if (fill.side === "sell") {
-      const result = results.get(fill.id) ?? 0;
-      const auto = after.orders.find((order) => order.id === fill.id)?.auto;
+    if (soldAll.length > 1 && soldAll.includes(fill)) {
+      if (fill !== soldAll[0]) continue;
+      const total = soldAll.reduce((sum, item) => sum + (results.get(item.id) ?? 0), 0);
+      const lots = soldAll.reduce((sum, item) => sum + item.shares / 1000, 0);
       notices.push({
         id: fill.id,
-        label: auto ? `${EXIT_NAME[auto]}出場` : "成交",
+        label: SELL_NOTICE.sellAll,
+        text: `賣出 ${soldAll.length} 檔共 ${lots} 張`,
+        result: { text: `合計 ${signedMoney(total)}`, tone: toneOf(Math.round(total)) },
+      });
+      continue;
+    }
+    if (fill.side === "sell") {
+      const result = results.get(fill.id) ?? 0;
+      const kind = sellKindOf(
+        after.orders.find((order) => order.id === fill.id),
+        result,
+      );
+      notices.push({
+        id: fill.id,
+        label: kind ? SELL_NOTICE[kind] : "成交",
         text,
         result: { text: `這筆 ${signedMoney(result)}`, tone: toneOf(Math.round(result)) },
       });

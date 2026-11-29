@@ -13,7 +13,8 @@ import { OrderReports } from "@/components/order-reports";
 import { MinuteTable, QuoteDetailGrid, StockTabs } from "@/components/stock-detail";
 import { TradeTape } from "@/components/trade-tape";
 import { exceedsCash, isLargeOrder, orderReports, type LocalOrderFailure } from "@/lib/morning-orders";
-import { EXIT_NAME, exitNote, triggerOrders } from "@/lib/morning-exit";
+import { EXIT_NAME, exitMoney, exitMoneyRows, exitNote, exitSellText, waitingTriggers } from "@/lib/morning-exit";
+import { sellKinds } from "@/lib/morning-notices";
 
 export function AccountSummary({ session }: { session: MorningState }) {
   const profit = session.equity - session.startingCash;
@@ -295,9 +296,12 @@ export function PaperOrder({
   const last = session?.bars[code]?.at(-1);
   const reference = referencePrice(session, code, symbol?.previousClose);
   const holdingLots = (position?.shares ?? 0) / 1000;
+  // Anything held at the 10:00 stop or the 10:30 end: the banner above offers 全部賣出 (2026-11-29).
+  const heldAny = Boolean(session?.positions.some((item) => item.shares > 0));
   const invalidSell = side === "sell" && lots > holdingLots;
   // While the classroom's 自動出場 sell of this stock waits, the classroom takes no other order of it.
-  const exiting = Boolean(session?.orders.some((item) => item.status === "pending" && item.auto && item.code === code));
+  const exitingOrder = session?.orders.find((item) => item.status === "pending" && item.auto && item.code === code);
+  const exiting = Boolean(exitingOrder);
   const ready = Boolean(session && session.cursor >= 1 && !session.completed && !atEnd && !checkpoint);
   const locked = busy || Boolean(pending) || !ready || exiting;
   const staleReview = Boolean(
@@ -344,6 +348,18 @@ export function PaperOrder({
       availableCash: session.cash,
     }),
   );
+  // 2026-11-29 (class 12/1): what a buy loses at its 停損 and makes at its 停利, on the card that sends it.
+  const reviewExitRows =
+    review?.side === "buy" && session && symbol
+      ? exitMoneyRows(
+          exitMoney({
+            price: review.limitPrice ?? reference,
+            lots: review.lots,
+            previousClose: symbol.previousClose,
+            exit: session.plan.exit,
+          }),
+        )
+      : [];
   const largeAck = Boolean(review && largeAckFor === review);
   const largeShare =
     reviewLarge && session && reviewAmount !== null
@@ -577,6 +593,12 @@ export function PaperOrder({
                       : formatMoney(estimateRoundTripCost(referenceAmount), 0)}
                   </dd>
                 </div>
+                {reviewExitRows.map((row) => (
+                  <div key={row.label}>
+                    <dt>{row.label}</dt>
+                    <dd data-tone={row.tone}>{row.value}</dd>
+                  </div>
+                ))}
               </dl>
               {reviewShort && session && reviewAmount !== null ? (
                 <div className="sim-large" role="alert">
@@ -762,7 +784,12 @@ export function PaperOrder({
                   onChange={changeLots}
                 />
                 {/* Right under the side and the lots that cause it, so the smallest phones show it without scrolling. */}
-                {exiting && <p className="sim-ticket-message">這檔的觸價單已觸發、正在市價賣出，成交後才能再下這檔。</p>}
+                {exitingOrder?.auto && (
+                  <p className="sim-ticket-message">
+                    這檔的{EXIT_NAME[exitingOrder.auto]}單已觸發、正在
+                    {exitSellText(exitingOrder.auto, exitingOrder.limitPrice)}，成交後才能再下這檔。
+                  </p>
+                )}
                 {invalidSell && (
                   <p className="sim-ticket-message">
                     {holdingLots
@@ -824,8 +851,10 @@ export function PaperOrder({
                   {session.completed
                     ? "本輪已結束，可查看下方委託與成交紀錄。"
                     : atEnd
-                      ? "已到教材最後一分鐘，無法再送出新委託。"
-                      : "10:00 已停住：要繼續下單，先按上方「延伸觀察至 10:30」。"}
+                      ? `已到教材最後一分鐘，無法再送出新委託。${heldAny ? "要賣掉庫存，按上方「全部賣出」。" : ""}`
+                      : heldAny
+                        ? "10:00 已停住：要賣掉庫存，按上方「全部賣出」；要繼續下單，先按「延伸觀察至 10:30」。"
+                        : "10:00 已停住：要繼續下單，先按上方「延伸觀察至 10:30」。"}
                 </p>
               ) : session.cursor < 1 ? (
                 <button
@@ -1080,10 +1109,13 @@ function ledgerRecords(
         ],
       };
     });
-  if (pane === "orders")
+  if (pane === "orders") {
+    // A sell the classroom made that lost money is never named 停利 (2026-11-29).
+    const kinds = sellKinds(session);
     return [
-      // The holding's waiting 觸價單 first (2026-11-06, 石大哥): the 自動出場 its buy set, as a real system lists it.
-      ...triggerOrders(session.positions).map((trigger) => ({
+      // The holding's waiting 觸價單 first (2026-11-06, 石大哥): the 自動出場 its buy set, as a real system lists it;
+      // none of a holding whose sell has fired (listed below as that order), none once the run is over (2026-11-29).
+      ...waitingTriggers(session).map((trigger) => ({
         key: `trigger:${trigger.code}:${trigger.kind}`,
         name: name(trigger.code),
         sub: `${trigger.code} · ${formatTime(Math.floor(trigger.fromMs / 1000)).slice(0, 5)} · ${trigger.name}`,
@@ -1091,7 +1123,10 @@ function ledgerRecords(
           { label: "方向 / 張數", value: `賣出 ${trigger.shares / 1000} 張`, className: "sim-sell" },
           {
             label: "委託價",
-            value: `觸價 ${trigger.kind === "takeProfit" ? "≥" : "≤"} ${formatPrice(trigger.price)}${trigger.note} · 市價`,
+            // 停利 sells at its own price as a limit, 停損 at market (2026-11-29).
+            value: `觸價 ${trigger.kind === "takeProfit" ? "≥" : "≤"} ${formatPrice(trigger.price)}${trigger.note} · ${
+              trigger.kind === "takeProfit" ? `限價 ${formatPrice(trigger.price)}` : "市價"
+            }`,
           },
           { label: "成交價", value: "—" },
           {
@@ -1110,7 +1145,9 @@ function ledgerRecords(
         .map((item) => ({
           key: item.id,
           name: name(item.code),
-          sub: `${item.code} · ${formatTime(item.submittedCursor * 60).slice(0, 5)}${item.entryMode === "lightning" ? " · 閃電" : ""}${item.auto ? ` · ${EXIT_NAME[item.auto]}觸價單` : ""}`,
+          sub: `${item.code} · ${formatTime(item.submittedCursor * 60).slice(0, 5)}${item.entryMode === "lightning" ? " · 閃電" : ""}${
+            item.auto ? ` · ${kinds.get(item.id) === "trigger" ? "" : EXIT_NAME[item.auto]}觸價單` : ""
+          }${item.sellAll ? " · 全部賣出" : ""}`,
           cells: [
             {
               label: "方向 / 張數",
@@ -1119,7 +1156,8 @@ function ledgerRecords(
             },
             {
               label: "委託價",
-              value: item.limitPrice === undefined ? "市價" : formatPrice(item.limitPrice),
+              // 全部賣出 sells at the last trade on screen (2026-11-29).
+              value: item.sellAll ? "最後成交價" : item.limitPrice === undefined ? "市價" : formatPrice(item.limitPrice),
             },
             { label: "成交價", value: item.price === undefined ? "—" : fillPriceText(item.price) },
             {
@@ -1149,6 +1187,7 @@ function ledgerRecords(
           ],
         })),
     ];
+  }
   return session.fills
     .slice()
     .reverse()

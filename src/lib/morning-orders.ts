@@ -3,8 +3,17 @@
 // this visit. Reports come from the run's own records; nothing here changes an order.
 import type { MorningState } from "./morning.ts";
 import { commission, formatPrice } from "./market/ticks.ts";
-import { EXIT_NAME, triggerOrders } from "./morning-exit.ts";
-import { fillPriceText } from "./morning-ledger.ts";
+import {
+  EXIT_NAME,
+  exitSellText,
+  firingExits,
+  firingExitText,
+  SELL_ALL_CANCEL,
+  waitingTriggers,
+  type SellKind,
+} from "./morning-exit.ts";
+import { fillPriceText, lotProgress } from "./morning-ledger.ts";
+import { sellKinds } from "./morning-notices.ts";
 import { formatTime } from "./utils.ts";
 
 /** A buy is large from this share of the available cash: it needs an explicit confirmation. */
@@ -37,6 +46,29 @@ export function exceedsCash(input: {
 }): boolean {
   const { side, amount, availableCash } = input;
   return side === "buy" && amount !== null && Number.isFinite(amount) && amount + commission(amount) > availableCash;
+}
+
+/**
+ * What is still held where the replay stops, `at` 10:00 or the 10:30 end (2026-11-29, class 12/1: 13 runs on 11/24
+ * ended at 10:00 still holding): the banner's title, 「10:00 還有 3 張台達電沒賣」 or 「10:00 還有 2 檔共 7 張沒賣」,
+ * and 全部賣出's question, 「以 10:00 的價格賣出全部 7 張？」. null with nothing held.
+ */
+export function holdingsLeft(
+  positions: readonly { code: string; shares: number }[],
+  names: Readonly<Record<string, string>>,
+  at: string,
+): { title: string; confirm: string; lots: number } | null {
+  const held = positions.filter((position) => position.shares > 0);
+  if (!held.length) return null;
+  const lots = held.reduce((sum, position) => sum + position.shares / 1000, 0);
+  return {
+    title:
+      held.length === 1
+        ? `${at} 還有 ${lots} 張${names[held[0].code] ?? held[0].code}沒賣`
+        : `${at} 還有 ${held.length} 檔共 ${lots} 張沒賣`,
+    confirm: `以 ${at} 的價格賣出全部 ${lots} 張？`,
+    lots,
+  };
 }
 
 /** A send that failed in this visit (the server refused it or the connection dropped). Kept on screen only. */
@@ -131,7 +163,7 @@ export type OrderReport = {
   key: string;
   /** HH:MM, or null when the run did not record when it happened (a cancel or a turned-down order). */
   time: string | null;
-  /** armed: a holding's 觸價單 waiting for its price. */
+  /** armed: a holding's 觸價單 waiting for its price, or a fired one's sell waiting for its lots. */
   tone: "armed" | "sent" | "filled" | "closed" | "failed" | "unknown";
   text: string;
 };
@@ -140,8 +172,9 @@ const clock = (seconds: number) => formatTime(seconds).slice(0, 5);
 const LEARNER_CANCEL = "由學員取消";
 
 /**
- * The holding's waiting 觸價單 first (2026-11-06: so the 自動出場 a buy set is seen as two orders), then the run's
- * order events and this visit's failed sends, newest first, at most `limit` of them.
+ * The fired 觸價單 sells still waiting for their lots and the holdings' waiting 觸價單 first (2026-11-06: so the
+ * 自動出場 a buy set is seen as two orders), then the run's order events and this visit's failed sends, newest first,
+ * at most `limit` of them.
  */
 export function orderReports(
   state: MorningState | null,
@@ -155,19 +188,25 @@ export function orderReports(
     limitPrice === undefined ? "市價" : `限價 ${formatPrice(limitPrice)}`;
   // Server events in the order they happened: each order's send, then its result. Only one order waits at a time.
   const events: { cursor: number; report: OrderReport }[] = [];
+  const kinds = state ? sellKinds(state) : new Map<string, SellKind>();
   for (const order of state?.orders ?? []) {
     const lots = order.shares / 1000;
-    // The classroom's 自動出場 sell is the 觸價單 that fired: it names itself in each of its lines.
-    const auto = order.auto ? `${EXIT_NAME[order.auto]}觸價單 · ` : "";
-    const subject = `${auto}${what(order.side, order.code, lots)}`;
+    // The classroom's 自動出場 sell is the 觸價單 that fired: it names itself in each of its lines, never as 停利 when
+    // it lost money (2026-11-29).
+    const trigger = order.auto ? (kinds.get(order.id) === "trigger" ? "觸價單" : `${EXIT_NAME[order.auto]}觸價單`) : "";
+    // 全部賣出 at the 10:00 stop or the 10:30 end (2026-11-29): one sale per stock, at the price on screen then.
+    const label = order.sellAll ? "全部賣出" : trigger;
+    const subject = `${label ? `${label} · ` : ""}${what(order.side, order.code, lots)}`;
     events.push({
       cursor: order.submittedCursor,
       report: {
         key: `${order.id}:sent`,
         time: clock(order.submittedCursor * 60),
         tone: "sent",
-        text: order.auto
-          ? `${EXIT_NAME[order.auto]}觸價單觸發 · 成交價到 ${formatPrice(order.triggerPrice ?? 0)} · 市價${what(order.side, order.code, lots)}`
+        text: order.sellAll
+          ? `${subject} · 以 ${clock(order.submittedCursor * 60)} 的價格`
+          : order.auto
+          ? `${trigger}觸發 · 成交價到 ${formatPrice(order.triggerPrice ?? 0)} · ${exitSellText(order.auto, order.limitPrice)} ${names[order.code] ?? order.code} ${lots} 張`
           : `委託成功 · ${order.entryMode === "lightning" ? "閃電 · " : ""}${subject} ${how(order.limitPrice)}${
               order.limitPrice === undefined ? "（量夠才成交，用平均價）" : ""
             }`,
@@ -186,14 +225,16 @@ export function orderReports(
         },
       });
     } else if (order.status === "cancelled" || order.status === "rejected") {
-      const label = order.status === "cancelled" && order.reason === LEARNER_CANCEL ? "已撤回" : "未成交";
+      // Withdrawn by the learner: by hand, or by 全部賣出 (2026-11-29).
+      const ended =
+        order.status === "cancelled" && (order.reason === LEARNER_CANCEL || order.reason === SELL_ALL_CANCEL) ? "已撤回" : "未成交";
       events.push({
         cursor: order.submittedCursor,
         report: {
           key: `${order.id}:${order.status}`,
           time: null,
           tone: "closed",
-          text: `${label} · ${subject} ${how(order.limitPrice)}${order.reason ? ` · ${order.reason}` : ""}`,
+          text: `${ended} · ${subject} ${how(order.limitPrice)}${order.reason ? ` · ${order.reason}` : ""}`,
         },
       });
     }
@@ -221,15 +262,24 @@ export function orderReports(
     merged.push(event.report);
   }
   while (next < failed.length) merged.push(failed[next++].report);
-  const armed: OrderReport[] = triggerOrders(state?.positions ?? []).map((trigger) => ({
+  // A fired 觸價單 whose sell waits for its lots is listed once, as that sell, not as two 觸價單 still waiting; a run
+  // that is over has none waiting (2026-11-29).
+  const firing: OrderReport[] = state?.completed
+    ? []
+    : firingExits(state?.orders ?? []).map((order) => ({
+        key: `firing:${order.id}`,
+        time: clock(order.submittedCursor * 60),
+        tone: "armed",
+        text: `${firingExitText(order)} ${names[order.code] ?? order.code} ${order.shares / 1000} 張 · 等成交量（${lotProgress(order)}）`,
+      }));
+  const armed: OrderReport[] = (state ? waitingTriggers(state) : []).map((trigger) => ({
     key: `trigger:${trigger.code}:${trigger.kind}`,
     time: clock(Math.floor(trigger.fromMs / 1000)),
     tone: "armed",
-    text: `${trigger.name} · 成交價 ${trigger.kind === "takeProfit" ? "≥" : "≤"} ${formatPrice(trigger.price)}${trigger.note}市價${what(
-      "sell",
-      trigger.code,
-      trigger.shares / 1000,
-    )} · 等待觸發`,
+    text: `${trigger.name} · 成交價 ${trigger.kind === "takeProfit" ? "≥" : "≤"} ${formatPrice(trigger.price)}${trigger.note}${exitSellText(
+      trigger.kind,
+      trigger.price,
+    )} ${names[trigger.code] ?? trigger.code} ${trigger.shares / 1000} 張 · 等待觸發`,
   }));
-  return [...armed, ...merged.reverse().slice(0, limit)];
+  return [...firing, ...armed, ...merged.reverse().slice(0, limit)];
 }

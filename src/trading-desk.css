@@ -468,6 +468,14 @@ html:has(.trading-desk) #app {
   gap: 8px;
   margin-left: auto;
 }
+/* The stop with something still held (2026-11-29): 全部賣出 first and three more choices, which wrap onto a second
+   row on narrow screens instead of squeezing to one character a line. */
+.trading-desk .td-banner[data-holding] .td-banner-actions {
+  flex-wrap: wrap;
+}
+.trading-desk:not([data-layout="desktop"]) .td-banner[data-holding] .td-banner-actions {
+  margin-left: 0;
+}
 .trading-desk .td-main > :is(.td-banner, .td-loading, section:not(.td-workbench)) {
   margin: 12px;
 }
@@ -1125,7 +1133,8 @@ html:has(.trading-desk) #app {
   line-height: 13px;
 }
 /* Under the holding (2026-11-08, the owner: the phone's one screen should say where the system sells): the waiting
-   觸價單 「停利 1485／停損 1448」 in the chart lines' tones, or 「停利觸發 · 市價賣出中」 while its sell waits. */
+   觸價單 「停利 1485／停損 1448」 in the chart lines' tones, or 「停利觸發 · 限價賣出中」／「停損觸發 · 市價賣出中」
+   while its sell waits (2026-11-29). */
 .trading-desk .td-hero-exit {
   color: var(--td-muted);
   font-family: var(--font-mono);
@@ -2531,6 +2540,13 @@ html:has(.trading-desk) #app {
 .trading-desk .sim-order-facts dd {
   margin: 0;
   font: 600 13px/1.4 var(--font-mono);
+}
+/* 若停損出場／若停利出場 on the confirm card (2026-11-29): the money in the loss and gain colours. */
+.trading-desk .sim-order-facts dd[data-tone="down"] {
+  color: var(--td-down);
+}
+.trading-desk .sim-order-facts dd[data-tone="up"] {
+  color: var(--td-up);
 }
 .trading-desk .sim-submit {
   display: flex;
@@ -5518,6 +5534,38 @@ html:has(.trading-desk) #app {
 .trading-desk .td-tradebar[data-state="waiting"] {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
+}
+/* What the buy loses at its 停損 and makes at its 停利 (2026-11-29): one short line over the lots and the buttons,
+   with the bar's top padding halved so it adds about 13px. */
+.trading-desk .td-tradebar:has(> .td-tradebar-risk) {
+  row-gap: 4px;
+  padding-top: 4px;
+}
+.trading-desk .td-tradebar-risk {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  margin: 0;
+  color: var(--td-muted);
+  font: 500 12px/13px var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trading-desk .td-tradebar-risk [data-tone="down"] {
+  color: var(--td-down);
+}
+.trading-desk .td-tradebar-risk [data-tone="up"] {
+  color: var(--td-up);
+}
+.trading-desk[data-layout="senior"] .td-tradebar-risk {
+  font-size: 14px;
+  line-height: 16px;
+}
+/* The 10:00 stop with something held (2026-11-29): one line pointing at 全部賣出 above, as tall as the buttons. */
+.trading-desk .td-tradebar[data-state="stopped"] {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  min-height: calc(48px + 16px);
 }
 .trading-desk .td-tradebar-lots {
   display: flex;

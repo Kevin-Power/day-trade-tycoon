@@ -622,3 +622,39 @@ test("a run whose day's data changed can still be finished or abandoned, and a b
     assert.equal(free.records![0].abandoned, true);
   });
 }));
+
+test("全部賣出 goes through the API once: refused before 10:00, done at the stop, and a retry gets the same run (2026-11-29)", () => withMarket(async (dir) => {
+  await writeDay(dir, "2026-10-28", SIX_ALL_MORNING);
+  await withClassroom(async (classroom) => {
+    const { post } = api(classroom, dir);
+    const sellAllOf = (state: { id: string; revision: number }, requestId = randomUUID()) =>
+      ({ action: "sellAll", requestId, id: state.id, expectedRevision: state.revision });
+    let run = served(await post("alice", startOf(["2317"]), 0)).state!;
+    run = served(await post("alice", advanceOf(run), 1_000)).state!;
+    run = served(await post("alice", {
+      action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "buy", lots: 2,
+    }, 1_100)).state!;
+    let now = 2_000;
+    run = served(await post("alice", advanceOf(run), now)).state!;
+    assert.equal(run.positions[0].shares, 2000);
+    await assert.rejects(post("alice", sellAllOf(run), now + 100), { status: 409, message: "只有在 10:00 暫停或 10:30 結束時可以全部賣出" });
+    while (run.cursor < 60) {
+      now += 1_000;
+      run = served(await post("alice", advanceOf(run), now)).state!;
+    }
+    const request = sellAllOf(run);
+    const reply = served(await post("alice", request, now + 100));
+    const sold = reply.state!;
+    assert.deepEqual(sold.positions, []);
+    assert.equal(sold.cursor, 60);
+    assert.deepEqual(sold.bars, {}, "a step's reply carries no bars");
+    const sale = sold.orders.at(-1)!;
+    assert.deepEqual([sale.sellAll, sale.status, sale.side, sale.shares], [true, "filled", "sell", 2000]);
+    assert.equal(sold.equity, sold.cash);
+    // The same request again: the same run, nothing sold twice.
+    const again = served(await post("alice", request, now + 200)).state!;
+    assert.deepEqual([again.revision, again.cash, again.orders.length], [sold.revision, sold.cash, sold.orders.length]);
+    // The same request id with other content is refused.
+    await assert.rejects(post("alice", { ...request, expectedRevision: sold.revision }, now + 300), { status: 409 });
+  });
+}));

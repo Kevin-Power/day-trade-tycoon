@@ -79,7 +79,8 @@ export function QuoteHero({
   // Under the holding (2026-11-08): where the system sells — the waiting 觸價單, or the one firing.
   const firing =
     session?.orders.find((order) => order.status === "pending" && order.auto && order.code === symbol.code)?.auto ?? null;
-  const exitParts = position ? exitStampParts(position.exit, firing) : [];
+  // A finished run has no 觸價單 waiting (2026-11-29).
+  const exitParts = position && !session?.completed ? exitStampParts(position.exit, firing) : [];
   const toneOf = (value: number | null) =>
     value === null || value === symbol.previousClose
       ? "flat"

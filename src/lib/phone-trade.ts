@@ -2,9 +2,9 @@
 // what its 買進 and 賣出 say and whether they can be pressed, or the learner's waiting order in their place. The same
 // rules as the ticket: one waiting order a run, no order of a stock while its 自動出場 sell waits, no buy the cash
 // cannot pay for, a second look at a buy of half the cash or more. Pure; nothing here sends an order.
-import type { MorningState } from "./morning.ts";
+import type { MorningExitPlan, MorningState } from "./morning.ts";
 import { formatPrice } from "./market/ticks.ts";
-import { EXIT_NAME } from "./morning-exit.ts";
+import { EXIT_NAME, exitMoney, exitMoneyParts } from "./morning-exit.ts";
 import { lotProgress } from "./morning-ledger.ts";
 import { MAX_LOTS } from "./morning-lots.ts";
 import { exceedsCash, isLargeOrder } from "./morning-orders.ts";
@@ -40,6 +40,9 @@ export type PhoneTradeInput = {
   missed: "buy" | "sell" | null;
   /** 買進 was tapped once for a large buy of these lots of this stock; the next tap sends it. */
   armed: boolean;
+  /** The run's 自動出場 (none: turned off) and the stock's previous close, for the money at 停損／停利 (2026-11-29). */
+  exit?: MorningExitPlan;
+  previousClose?: number;
 };
 
 /** A tap this soon after the bar changed under the finger (a large buy armed, the waiting order gone) is ignored. */
@@ -66,15 +69,32 @@ export type PhoneTradeView =
       buy: PhoneTradeButton & { tap: "send" | "arm" };
       /** `lots`: what a 賣出 sells, the whole holding up to the 400 lots one order may have. */
       sell: PhoneTradeButton & { lots: number };
-    };
+      /**
+       * About what the buy makes or loses at its 停損 and 停利, said before it is sent (2026-11-29, class 12/1: the
+       * worst 11/24 run lost 125,315 buying a pricey stock one lot at a time): 「停損 10 檔 ≈ -25,000」,
+       * 「停利 ≈ +8,400」. Absent without a price or with 自動出場 off.
+       */
+      risk?: { stopLoss: string | null; takeProfit: string | null };
+    }
+  /**
+   * The 10:00 stop with something held (2026-11-29): no order can be sent here, so instead of two buttons that say
+   * 「10:00 暫停」 the row points at the banner's 全部賣出 above.
+   */
+  | { kind: "stopped"; text: string; hint: string };
+
+/** The 10:00 stop's words on the trade bar with something held: the banner above has 全部賣出 (2026-11-29). */
+export const STOP_SELL_HINT = "10:00 已停：可按上方「全部賣出」";
 
 export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
   const { session, code, names, lots, reference, serverReference, atEnd, busy, sending, missed, armed } = input;
   const checkpoint = Boolean(input.checkpoint) && !atEnd && !session.completed;
+  const holdsAny = session.positions.some((position) => position.shares > 0);
   const waiting = session.orders.find((order) => order.status === "pending" && !order.auto);
   if (waiting) {
     const hint = checkpoint
-      ? "10:00 已停，延伸觀察才會再成交"
+      ? holdsAny
+        ? STOP_SELL_HINT
+        : "10:00 已停，延伸觀察才會再成交"
       : input.playing === false && !atEnd && !session.completed
         ? `按「播放」，下一分鐘有成交才會${waiting.side === "buy" ? "買到" : "賣出"}`
         : undefined;
@@ -88,6 +108,7 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
       ...(hint ? { hint } : {}),
     };
   }
+  if (checkpoint && holdsAny) return { kind: "stopped", text: STOP_SELL_HINT, hint: "要再下單，先按「延伸觀察至 10:30」" };
   const holdingLots = (session.positions.find((position) => position.code === code)?.shares ?? 0) / 1000;
   const exiting = session.orders.find((order) => order.status === "pending" && order.auto && order.code === code);
   const closed = atEnd || session.completed;
@@ -136,5 +157,11 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
                 : `全部 ${holdingLots} 張`),
     lots: sellLots,
   };
-  return { kind: "ready", buy, sell };
+  // While the bar can buy: what that buy would make or lose at its 停損 and 停利, at the price the amount uses.
+  const money =
+    open && input.previousClose !== undefined
+      ? exitMoney({ price, lots, previousClose: input.previousClose, exit: input.exit })
+      : null;
+  const risk = exitMoneyParts(money);
+  return { kind: "ready", buy, sell, ...(risk.stopLoss || risk.takeProfit ? { risk } : {}) };
 }

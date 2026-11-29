@@ -17,7 +17,7 @@ import type { Bar } from "./game/types.ts";
 import type { TradeRow } from "./lessons/trades.ts";
 import { commission, DAYTRADE_TAX } from "./market/ticks.ts";
 import { exceedsCash } from "./morning-orders.ts";
-import { DEFAULT_EXIT, EXIT_CANCEL, exitPrices } from "./morning-exit.ts";
+import { DEFAULT_EXIT, EXIT_CANCEL, exitPrices, SELL_ALL_CANCEL, STOP_SWITCH_CANCEL } from "./morning-exit.ts";
 import { VOLUME_CANCEL } from "./lessons/matching.ts";
 
 const plan: MorningPlan = {
@@ -1149,7 +1149,7 @@ test("a buy fill arms the plan's exit at the holding's average, on the tick grid
   assert.equal(visibleMorningState(state, source).positions[0].exit?.takeProfit, 102.5);
 });
 
-test("a trade at 停利 sells the whole holding at market from that trade on, as the classroom's own order", () => {
+test("a trade at 停利 sells the whole holding at the 停利 price as a limit from that trade on, as the classroom's own order", () => {
   const source = runFixture(withTrade(5, 20_000, 102.5, 3));
   let state = advance(beginExit(source), source);
   state = order(state, source, { code: "2330", side: "buy", lots: 2 });
@@ -1161,7 +1161,8 @@ test("a trade at 停利 sells the whole holding at market from that trade on, as
     { side: exit.side, shares: exit.shares, status: exit.status, auto: exit.auto, triggerPrice: exit.triggerPrice, submittedCursor: exit.submittedCursor, price: exit.price },
     { side: "sell", shares: 2000, status: "filled", auto: "takeProfit", triggerPrice: 102.5, submittedCursor: 5, price: 102.5 },
   );
-  assert.equal(exit.limitPrice, undefined);
+  // 2026-11-29 (class 12/1): a limit at the 停利 price, never a market sell.
+  assert.equal(exit.limitPrice, 102.5);
   assert.deepEqual(state.fills[1], {
     id: exit.id,
     code: "2330",
@@ -1406,4 +1407,164 @@ test("最低獲利檔 is figured from the fees the holding paid: a second buy at
   assert.equal(state.positions[0].averageCost, 100.5);
   assert.equal(state.positions[0].exit?.takeProfit, exitPrices(100.5, DEFAULT_EXIT, 100, { shares: 1000, buyFees: state.fills[0].fee }).takeProfit);
   assert.equal(state.positions[0].exit?.takeProfit, 101);
+});
+
+// 2026-11-29 (class 12/1): 停利 sells at its own price as a limit. A market 停利 of several lots filled at the average
+// of the lots after the trigger, under 最低獲利檔 (11/24: 台達電 5 張 avg 1111, trigger 1115, fill 1113, 「這筆 -7,856」).
+/** 2330 with some trades of the day changed: [cell, offset (1 s, 20 s or 45 s), price, lots]. */
+function withTrades(changes: readonly (readonly [number, number, number, number])[]): Record<string, TradeRow[]> {
+  const trades = dayTrades();
+  trades["2330"] = trades["2330"].map((row) => {
+    const change = changes.find(([cell, offset]) => row[0] === cell * CELL + offset);
+    return change ? ([row[0], change[2], change[3], change[2] - 0.5, change[2]] as const) : row;
+  });
+  return trades;
+}
+
+test("a multi-lot 停利 never fills under the 停利 price: it waits for lots at or over it, and the round trip is in the black", () => {
+  // Holding 2 at 100.5 (停利 102.5, 停損 99.1). 09:05:01 trades 1 lot at 102.5 and fires it; 101 and 100.5 follow,
+  // which the old market sell would have taken (101.75). 09:06:20 trades 2 lots at 103.
+  const source = runFixture(withTrades([[5, 1_000, 102.5, 1], [6, 20_000, 103, 2]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 6);
+  const exit = state.orders[1];
+  assert.deepEqual(
+    { auto: exit.auto, status: exit.status, limitPrice: exit.limitPrice, triggerPrice: exit.triggerPrice, filledLots: exit.filledLots },
+    { auto: "takeProfit", status: "pending", limitPrice: 102.5, triggerPrice: 102.5, filledLots: 1 },
+  );
+  assert.equal(state.positions[0].shares, 2000);
+  // Meanwhile the learner cannot sell (or buy) the stock a second time.
+  for (const side of ["sell", "buy"])
+    assert.throws(() => order(state, source, { code: "2330", side, lots: 1 }), { status: 409 });
+  state = advance(state, source);
+  assert.equal(state.orders[1].status, "filled");
+  assert.equal(state.fills[1].price, (102.5 + 103) / 2);
+  assert.ok(state.fills[1].price >= 102.5);
+  assert.equal(state.fills[1].ms, 6 * CELL + 20_000);
+  assert.deepEqual(state.positions, []);
+  // One buy and one sell: the cash gained is the round trip after both fees and the tax.
+  assert.ok(state.cash > MORNING_STARTING_CASH, `cash ${state.cash}`);
+});
+
+test("a 停利 limit still waiting when a later trade reaches 停損 gives way to the 停損's market sell from that trade on", () => {
+  // 09:05:01 fires the 停利 (1 of 2 lots there); 09:06:01 trades 1 lot at 99, under the 停損 99.1.
+  const source = runFixture(withTrades([[5, 1_000, 102.5, 1], [6, 1_000, 99, 1]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 7);
+  assert.equal(state.orders[1].auto, "takeProfit");
+  assert.equal(state.orders[1].status, "cancelled");
+  assert.equal(state.orders[1].reason, STOP_SWITCH_CANCEL);
+  const stop = state.orders[2];
+  assert.deepEqual(
+    { auto: stop.auto, status: stop.status, triggerPrice: stop.triggerPrice, submittedCursor: stop.submittedCursor, limitPrice: stop.limitPrice },
+    { auto: "stopLoss", status: "filled", triggerPrice: 99, submittedCursor: 6, limitPrice: undefined },
+  );
+  // At market from the 99: 1 lot there and 1 of the 101 at 09:06:20.
+  assert.equal(state.fills[1].price, 100);
+  assert.equal(state.fills[1].ms, 6 * CELL + 20_000);
+  assert.equal(state.fills.length, 2);
+  assert.deepEqual(state.positions, []);
+});
+
+test("the 停損 takes over in the very minute the 停利 fired, when a trade after the trigger reaches it", () => {
+  // 09:05:01 1 lot at 102.5 fires the 停利; 09:05:20 1 lot at 99 reaches the 停損 before the 停利 has its 2 lots.
+  const source = runFixture(withTrades([[5, 1_000, 102.5, 1], [5, 20_000, 99, 1]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 6);
+  assert.equal(state.orders[1].reason, STOP_SWITCH_CANCEL);
+  assert.equal(state.orders[2].auto, "stopLoss");
+  assert.equal(state.orders[2].submittedCursor, 5);
+  // 99 × 1, then 1 of the 3 lots at 100.5 at 09:05:45.
+  assert.equal(state.fills[1].price, 99.75);
+  assert.equal(state.fills[1].ms, 5 * CELL + 45_000);
+  assert.deepEqual(state.positions, []);
+});
+
+// 全部賣出 (2026-11-29, class 12/1): on 11/24, 13 runs ended at the 10:00 stop still holding, 10 at a loss.
+const sellAll = (state: MorningStoredState, source: MorningSource) =>
+  applyMorningAction(state, action(state, { action: "sellAll" }), source, state.nextAdvanceAt);
+
+test("全部賣出 is an action of its own: the run's id, revision and request id, nothing else", () => {
+  const value = { action: "sellAll", requestId: randomUUID(), id: randomUUID(), expectedRevision: 3 };
+  assert.deepEqual(parseMorningAction(value), value);
+  assert.throws(() => parseMorningAction({ ...value, code: "2330" }), { status: 400 });
+  assert.throws(() => parseMorningAction({ ...value, lots: 1 }), { status: 400 });
+});
+
+test("全部賣出 at the 10:00 stop sells every holding at its last revealed trade and cancels the run's waiting orders", () => {
+  const source = runFixture(dayTrades());
+  let state = advance(begin(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 46);
+  state = order(state, source, { code: "2603", side: "buy", lots: 1 });
+  state = advanceTo(state, source, 50);
+  // A limit buy of the quiet 1101 that will never fill.
+  state = order(state, source, { code: "1101", side: "buy", lots: 1, limitPrice: 49 });
+  assert.deepEqual(state.positions.map((item) => [item.code, item.shares]), [["2330", 2000], ["2603", 1000]]);
+  assert.throws(() => sellAll(state, source), { status: 409, message: "只有在 10:00 暫停或 10:30 結束時可以全部賣出" });
+  state = advanceTo(state, source, 60);
+  const before = state;
+  state = sellAll(state, source);
+  assert.equal(state.cursor, 60, "nothing more is revealed");
+  assert.equal(state.revision, before.revision + 1);
+  assert.deepEqual(state.positions, []);
+  assert.deepEqual([state.orders[2].status, state.orders[2].reason], ["cancelled", SELL_ALL_CANCEL]);
+  // 09:59:45 is each stock's last trade before 10:00: 2330 at 100.5, 2603 at 30.25.
+  const sales = state.orders.slice(3);
+  assert.deepEqual(
+    sales.map((item) => [item.code, item.side, item.shares, item.status, item.sellAll, item.submittedCursor, item.price, item.auto, item.limitPrice]),
+    [
+      ["2330", "sell", 2000, "filled", true, 60, 100.5, undefined, undefined],
+      ["2603", "sell", 1000, "filled", true, 60, 30.25, undefined, undefined],
+    ],
+  );
+  for (const item of sales) assert.match(item.id, UUID);
+  assert.equal(new Set(state.orders.map((item) => item.id)).size, state.orders.length);
+  assert.deepEqual(state.fills.slice(2), [
+    { id: sales[0].id, code: "2330", side: "sell", shares: 2000, price: 100.5, fee: commission(201_000), tax: Math.round(201_000 * DAYTRADE_TAX), t: 3600 },
+    { id: sales[1].id, code: "2603", side: "sell", shares: 1000, price: 30.25, fee: commission(30_250), tax: Math.round(30_250 * DAYTRADE_TAX), t: 3600 },
+  ]);
+  assert.equal(
+    state.cash,
+    money(before.cash + 201_000 - commission(201_000) - Math.round(201_000 * DAYTRADE_TAX) + 30_250 - commission(30_250) - Math.round(30_250 * DAYTRADE_TAX)),
+  );
+  assert.equal(state.equity, state.cash);
+  // Nothing left to sell; the run goes on (延伸觀察 is still the learner's choice).
+  assert.throws(() => sellAll(state, source), { status: 409, message: "目前沒有庫存可以賣出" });
+  state = advance(state, source);
+  assert.equal(state.cursor, 61);
+});
+
+test("全部賣出 cancels a 停利 sell still waiting for its lots, and works again at the 10:30 end", () => {
+  // Holding 2 at 100.5 (停利 102.5): 09:59:01 trades 1 lot at 102.5, so the 停利 limit waits at 10:00.
+  const source = runFixture(withTrades([[59, 1_000, 102.5, 1]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 60);
+  assert.deepEqual([state.orders[1].auto, state.orders[1].status], ["takeProfit", "pending"]);
+  const stopped = sellAll(state, source);
+  assert.deepEqual([stopped.orders[1].status, stopped.orders[1].reason], ["cancelled", SELL_ALL_CANCEL]);
+  assert.deepEqual([stopped.orders[2].sellAll, stopped.orders[2].price], [true, 100.5]);
+  assert.deepEqual(stopped.positions, []);
+  // Not sold at 10:00: at 10:30 the 停利 is cancelled by the end, the holding stays, and 全部賣出 sells it there.
+  state = advanceTo(state, source, 90);
+  assert.equal(state.orders[1].status, "cancelled");
+  assert.equal(state.positions[0].shares, 2000);
+  const ended = sellAll(state, source);
+  assert.deepEqual(ended.positions, []);
+  assert.deepEqual([ended.fills.at(-1)?.price, ended.fills.at(-1)?.t], [100.5, 5400]);
+  // A finished run takes no 全部賣出.
+  const finished = applyMorningAction(ended, action(ended, { action: "finish", reflection: "10:30 全部賣出。" }), source, ended.nextAdvanceAt);
+  assert.throws(() => sellAll(finished, source), { status: 409 });
+});
+
+test("全部賣出 with nothing held, or between the stops, is refused", () => {
+  const source = runFixture(dayTrades());
+  let state = advanceTo(begin(source), source, 60);
+  assert.throws(() => sellAll(state, source), { status: 409, message: "目前沒有庫存可以賣出" });
+  state = advance(state, source);
+  assert.throws(() => sellAll(state, source), { status: 409, message: "只有在 10:00 暫停或 10:30 結束時可以全部賣出" });
 });

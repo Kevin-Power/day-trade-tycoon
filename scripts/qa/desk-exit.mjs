@@ -147,11 +147,11 @@ try {
     else if (Math.abs(wide.cell - wide.list) > 1 || wide.tops.length !== 2 || !(wide.tops[1] > wide.tops[0]) || Math.abs(wide.lefts[0] - wide.lefts[1]) > 1)
       fail(`the phone card's 觸價單 is not full width with 停利 and 停損 on their own lines: ${JSON.stringify(wide)}`);
     await page.screenshot({ path: `${out}armed-positions.png` });
-    // 委託 lists the two 觸價單 as 等待觸發, 停利 first.
+    // 委託 lists the two 觸價單 as 等待觸發, 停利 first (停利 sells at its own price as a limit since 2026-11-29).
     await page.locator(".trading-desk").getByRole("button", { name: /^委託/ }).first().click();
     await page.waitForTimeout(300);
     const listed = clean(await page.locator(".trading-desk").textContent());
-    const armedRows = [...listed.matchAll(/(停利|停損)觸價單.{0,40}?觸價 (≥|≤) ([\d.]+)（(?:最低獲利檔(?: \+\d+ 檔)?|-\d+ 檔)，約 [+-][\d.]+%） · 市價.{0,12}?等待觸發/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
+    const armedRows = [...listed.matchAll(/(停利|停損)觸價單.{0,40}?觸價 (≥|≤) ([\d.]+)（(?:最低獲利檔(?: \+\d+ 檔)?|-\d+ 檔)，約 [+-][\d.]+%） · (?:市價|限價 [\d.]+).{0,12}?等待觸發/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
     results.armedRows = armedRows;
     if (held?.exit && armedRows.join(", ") !== `停利 ≥ ${held.exit.takeProfit}, 停損 ≤ ${held.exit.stopLoss}`)
       fail(`委託 lists 觸價單 「${armedRows.join(", ")}」, the run has 停利 ${held.exit.takeProfit}／停損 ${held.exit.stopLoss}`);

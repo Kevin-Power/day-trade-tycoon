@@ -16,7 +16,8 @@ const MISSED_MS = 4000;
  * learner's order waits, its progress and 撤回 take their place. The 下單 tab keeps the full ticket (限價, any lots).
  * A tap just after the row changed under the finger is ignored, and 撤回 sits where 「－」 is (a repeated tap there
  * does no harm), so a double tap never confirms a large buy, sells the holding or withdraws an order.
- * At the 10:00 stop both buttons say so (2026-11-15); a waiting order on a paused desk says to press 播放.
+ * At the 10:00 stop both buttons say so (2026-11-15), or, with something held, a line points at 全部賣出 above
+ * (2026-11-29); a waiting order on a paused desk says to press 播放.
  */
 export function PhoneTradeBar({
   catalog,
@@ -63,12 +64,15 @@ export function PhoneTradeBar({
     return () => window.clearTimeout(timer);
   }, [missed]);
   const names = Object.fromEntries(catalog.symbols.map((symbol) => [symbol.code, symbol.name]));
+  const previousClose = catalog.symbols.find((symbol) => symbol.code === code)?.previousClose;
   const view = phoneTrade({
     session,
     code,
     names,
     lots,
-    reference: referencePrice(session, code, catalog.symbols.find((symbol) => symbol.code === code)?.previousClose),
+    reference: referencePrice(session, code, previousClose),
+    exit: session.plan.exit,
+    previousClose,
     serverReference,
     atEnd,
     checkpoint,
@@ -102,6 +106,17 @@ export function PhoneTradeBar({
     }
   }
 
+  // The 10:00 stop with something held (2026-11-29): a line pointing at the banner's 全部賣出 instead of two buttons
+  // that could not be pressed.
+  if (view.kind === "stopped")
+    return (
+      <div className="td-tradebar" data-state="stopped" role="group" aria-label="快速下單">
+        <p className="td-tradebar-wait" role="status">
+          <strong>{view.text}</strong>
+          <span>{view.hint}</span>
+        </p>
+      </div>
+    );
   if (view.kind === "waiting")
     return (
       <div className="td-tradebar" data-state="waiting" data-coach="tradebar" role="group" aria-label="快速下單">
@@ -129,6 +144,14 @@ export function PhoneTradeBar({
     );
   return (
     <div className="td-tradebar" role="group" aria-label="快速下單">
+      {/* 2026-11-29 (class 12/1): what this buy loses at its 停損 and makes at its 停利, before it is sent. */}
+      {view.risk && (
+        <p className="td-tradebar-risk">
+          {view.risk.stopLoss && <span data-tone="down">{view.risk.stopLoss}</span>}
+          {view.risk.stopLoss && view.risk.takeProfit && <span aria-hidden>｜</span>}
+          {view.risk.takeProfit && <span data-tone="up">{view.risk.takeProfit}</span>}
+        </p>
+      )}
       <div className="td-tradebar-lots" role="group" aria-label="買進張數">
         <button
           type="button"

@@ -7,19 +7,28 @@ import {
   exitNote,
   exitPercentText,
   exitPlanOf,
+  exitMoney,
+  exitMoneyParts,
+  exitMoneyRows,
+  exitMoneyText,
   exitPlanText,
+  exitSellText,
   exitStampParts,
   exitPrices,
   exitTicks,
   exitTrigger,
+  firingExits,
+  firingExitText,
   holdingBuyFees,
   holdingLevels,
+  sellKindOf,
   stopLossExampleText,
   takeProfitExampleText,
   triggerOrders,
   STOP_LOSS_TICK_CHOICES,
   TAKE_PROFIT_TICK_CHOICES,
   takeProfitText,
+  waitingTriggers,
 } from "./morning-exit.ts";
 
 const TICK_EXIT = { takeProfitTicks: 2, stopLossTicks: 6 };
@@ -121,9 +130,68 @@ test("the 行情 stamp names a holding's waiting 觸價單, or the one firing (2
   ]);
   // Bought at 漲停: no 停利 can be reached, only the 停損 waits.
   assert.deepEqual(exitStampParts({ takeProfit: null, stopLoss: 108.5, fromMs: 0 }, null), [{ kind: "stopLoss", text: "停損 108.5" }]);
-  // The 停利 fired: its market sell is waiting for volume.
-  assert.deepEqual(exitStampParts(exit, "takeProfit"), [{ kind: "takeProfit", text: "停利觸發 · 市價賣出中" }]);
+  // The 停利 fired: its limit sell at the 停利 price is waiting for volume (2026-11-29); a 停損's sells at market.
+  assert.deepEqual(exitStampParts(exit, "takeProfit"), [{ kind: "takeProfit", text: "停利觸發 · 限價賣出中" }]);
+  assert.deepEqual(exitStampParts(exit, "stopLoss"), [{ kind: "stopLoss", text: "停損觸發 · 市價賣出中" }]);
   assert.deepEqual(exitStampParts(undefined, null), []);
+});
+
+test("a fired 觸價單 sells 停利 at its own price as a limit and 停損 at market (2026-11-29, class 12/1)", () => {
+  assert.equal(exitSellText("takeProfit", 1115), "限價 1115 賣出");
+  assert.equal(exitSellText("stopLoss", null), "市價賣出");
+  assert.equal(firingExitText({ auto: "takeProfit", limitPrice: 1115 }), "停利 限價 1115 賣出");
+  assert.equal(firingExitText({ auto: "stopLoss" }), "停損 市價賣出");
+});
+
+test("while a fired 觸價單's sell waits, that holding lists no 觸價單 waiting to fire; a run that is over lists none", () => {
+  const exit = { takeProfit: 1115, stopLoss: 1065, fromMs: 0, takeProfitTicks: 0 };
+  const positions = [
+    { code: "2308", shares: 5000, averageCost: 1111, exit },
+    { code: "2330", shares: 1000, averageCost: 1465, exit: { takeProfit: 1490, stopLoss: 1450, fromMs: 0 } },
+  ];
+  const firing = { id: "X", code: "2308", side: "sell" as const, shares: 5000, status: "pending" as const, submittedCursor: 30, auto: "takeProfit" as const, limitPrice: 1115 };
+  assert.deepEqual(
+    waitingTriggers({ positions, orders: [firing] }).map((order) => `${order.code} ${order.kind}`),
+    ["2330 takeProfit", "2330 stopLoss"],
+  );
+  assert.deepEqual(firingExits([firing, { ...firing, id: "Y", status: "filled" }]).map((order) => order.id), ["X"]);
+  assert.equal(waitingTriggers({ positions, orders: [] }).length, 4);
+  assert.deepEqual(waitingTriggers({ positions, orders: [], completed: true }), []);
+});
+
+test("the money at 停損 and 停利 before a buy, fees and tax included (2026-11-29, class 12/1: 5 張 of a pricey stock ≈ −250,000)", () => {
+  // 台達電-like: 5 張 at 1111 (fee 4,750). 停損 10 檔 under 1115 → 1065: 5,325,000 − 4,553 − 7,988 − 5,555,000 − 4,750.
+  // 最低獲利檔 1115: 5,575,000 − 4,767 − 8,363 − 5,555,000 − 4,750.
+  const money = exitMoney({ price: 1111, lots: 5, previousClose: 1100, exit: DEFAULT_EXIT });
+  assert.deepEqual(
+    { stop: [money?.stopLoss?.price, money?.stopLoss?.money, money?.stopLoss?.ticks], profit: [money?.takeProfit?.price, money?.takeProfit?.money] },
+    { stop: [1065, -247_291, 10], profit: [1115, 2_120] },
+  );
+  assert.equal(money?.stopLoss?.pct.toFixed(2), "-4.45");
+  assert.deepEqual(exitMoneyParts(money), { stopLoss: "停損 10 檔 ≈ -247,291", takeProfit: "停利 ≈ +2,120" });
+  assert.deepEqual(exitMoneyRows(money), [
+    { label: "若停損出場", value: "約 -247,291 元（-4.5%）", tone: "down" },
+    { label: "若停利出場", value: "約 +2,120 元", tone: "up" },
+  ]);
+  assert.equal(exitMoneyText(money), "若停損出場：約 -247,291 元（-4.5%）；若停利出場：約 +2,120 元");
+  // A 停利 past 漲停 has no side; no price yet, or 自動出場 off, none at all.
+  const atLimit = exitMoney({ price: 1210, lots: 1, previousClose: 1100, exit: DEFAULT_EXIT });
+  assert.equal(atLimit?.takeProfit, null);
+  assert.ok(atLimit?.stopLoss && atLimit.stopLoss.money < 0);
+  assert.deepEqual(exitMoneyParts(atLimit).takeProfit, null);
+  assert.equal(exitMoney({ price: null, lots: 1, previousClose: 1100, exit: DEFAULT_EXIT }), null);
+  assert.equal(exitMoney({ price: 1111, lots: 1, previousClose: 1100, exit: undefined }), null);
+  assert.deepEqual(exitMoneyParts(null), { stopLoss: null, takeProfit: null });
+  assert.equal(exitMoneyText(null), "");
+});
+
+test("a sell the classroom made is named by what it was; a 停利 that lost money is a neutral 觸價出場 (2026-11-29)", () => {
+  assert.equal(sellKindOf({ auto: "takeProfit" }, 1_200), "takeProfit");
+  assert.equal(sellKindOf({ auto: "takeProfit" }, 0), "takeProfit");
+  assert.equal(sellKindOf({ auto: "takeProfit" }, -7_856), "trigger");
+  assert.equal(sellKindOf({ auto: "stopLoss" }, -7_856), "stopLoss");
+  assert.equal(sellKindOf({}, -7_856), null);
+  assert.equal(sellKindOf(undefined, 100), null);
 });
 
 test("最低獲利檔 is the first tick whose sale pays the buy fee, its own fee and the day-trade tax, and still gains", () => {
