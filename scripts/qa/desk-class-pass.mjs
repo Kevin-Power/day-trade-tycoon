@@ -36,6 +36,7 @@ for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320",
     if (await page.getByLabel("教室入場碼", { exact: true }).count()) fail(`${viewport.name}: the class link still asks for the code`);
     if (!(await page.getByText("這是講師給的課程連結，不用輸入入場碼").isVisible())) fail(`${viewport.name}: no class-link note`);
     if (await page.getByText("沒有入場碼？").count()) fail(`${viewport.name}: the class link offers the no-code trial`);
+    if (!(await page.getByText("QA 課程").first().isVisible().catch(() => false))) fail(`${viewport.name}: the open link does not show its class label`);
     const enter = page.getByRole("button", { name: "進入教室" });
     if (await enter.isEnabled()) fail(`${viewport.name}: 進入教室 is on before the disclaimer is ticked`);
     const report = await page.evaluate(() => ({
@@ -55,20 +56,35 @@ for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320",
     await page.screenshot({ path: `${out}${viewport.name}-lobby.png` });
     await context.close();
 
-    // 2. A closed link, in a fresh browser: it says so and offers the code entry.
+    // 2. A closed link, in a fresh browser: since 2026-11-29 it says so at once (no agreement box, nothing to
+    // submit), names the class and when it closed, and offers one big way on, the code entry. Before, it said
+    // 「不用輸入入場碼」 and only failed after 進入教室.
     const fresh = await browser.newContext({ viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
     const second = await fresh.newPage();
     await second.goto(`${state.appBase}/join/${closed.token}`, { waitUntil: "domcontentloaded" });
-    await second.getByRole("checkbox").check({ timeout: 20000 });
-    await second.getByRole("button", { name: "進入教室" }).click();
-    const alert = second.getByRole("alert");
-    await alert.waitFor({ timeout: 10000 });
-    if (!/已經關閉/.test((await alert.textContent()) ?? "")) fail(`${viewport.name}: a closed link says 「${await alert.textContent()}」`);
+    await second.getByRole("heading", { name: "這個課程連結已經關閉" }).waitFor({ timeout: 20000 })
+      .catch(() => fail(`${viewport.name}: a closed link does not say 這個課程連結已經關閉 at once`));
+    if (await second.getByRole("checkbox").count()) fail(`${viewport.name}: a closed link still shows the agreement box`);
+    if (await second.getByText("不用輸入入場碼").count()) fail(`${viewport.name}: a closed link still says 不用輸入入場碼`);
+    if (!(await second.getByText(/QA 課程的連結在 .+ 關閉。/).isVisible().catch(() => false)))
+      fail(`${viewport.name}: a closed link does not name the class and when it closed`);
+    const useCode = second.getByRole("link", { name: "用入場碼進入" });
+    const box = await useCode.boundingBox();
+    if (!box || box.height < 44) fail(`${viewport.name}: 用入場碼進入 is ${box?.height ?? 0}px tall`);
     await second.screenshot({ path: `${out}${viewport.name}-closed.png`, fullPage: true });
-    await alert.getByRole("link", { name: "改用入場碼進入" }).click();
+    await useCode.click();
     await second.getByLabel("教室入場碼", { exact: true }).waitFor({ timeout: 10000 })
-      .catch(() => fail(`${viewport.name}: 改用入場碼進入 does not show the code entry`));
+      .catch(() => fail(`${viewport.name}: 用入場碼進入 does not show the code entry`));
     await fresh.close();
+
+    // 3. A link that was never a class link: 「這個課程連結不正確」 and the same way on.
+    const third = await browser.newContext({ viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    const wrong = await third.newPage();
+    await wrong.goto(`${state.appBase}/join/${"x".repeat(24)}`, { waitUntil: "domcontentloaded" });
+    await wrong.getByRole("heading", { name: "這個課程連結不正確" }).waitFor({ timeout: 20000 })
+      .catch(() => fail(`${viewport.name}: an unknown link does not say 這個課程連結不正確`));
+    await wrong.screenshot({ path: `${out}${viewport.name}-invalid.png`, fullPage: true });
+    await third.close();
     rows.push({ viewport: viewport.name, overflowX: report.overflowX, under44: report.short.length });
   } catch (error) {
     fail(`${viewport.name}: ${error.message.split("\n")[0]}`);
