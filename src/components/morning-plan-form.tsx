@@ -156,8 +156,9 @@ export function PlanForm({
       </label>
       <small className="td-exit-hint">
         {exitOn
-          ? // 2026-11-09, the owner: ticks for both, with what they mean in % beside them.
-            `買進成交後，系統自動送出停利、停損兩張觸價單：成交價碰到其中一張，就用市價全部賣出，另一張自動取消。最低獲利檔：成本加上買進、賣出手續費和當沖證交稅之後，第一個賺得到錢的價位；行情好可以多加幾檔。${takeProfitExampleText(
+          ? // 2026-11-09, the owner: ticks for both, with what they mean in % beside them. 2026-11-29 (class 12/1):
+            // 停利 sells at its own price as a limit (never lower), 停損 at market.
+            `買進成交後，系統自動送出停利、停損兩張觸價單：碰到停利，用停利價限價全部賣出（不會賣更低）；碰到停損，用市價全部賣出；另一張自動取消。最低獲利檔：成本加上買進、賣出手續費和當沖證交稅之後，第一個賺得到錢的價位；行情好可以多加幾檔。${takeProfitExampleText(
               exit.takeProfitTicks,
             )}${stopLossExampleText(exit.stopLossTicks)}`
           : "關閉：不送觸價單，出場要自己按「賣出」。"}

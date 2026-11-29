@@ -6,14 +6,23 @@ export type LedgerSummary = { positions: number; orders: number; pending: number
 
 /** Counts for the ledger tabs; `pending` is highlighted while the ledger is collapsed. */
 export function ledgerSummary(
-  session: Pick<MorningState, "positions" | "orders" | "fills">,
+  session: Pick<MorningState, "positions" | "orders" | "fills"> & { completed?: boolean },
 ): LedgerSummary {
-  // A holding's waiting 觸價單 (morning-exit.ts triggerOrders: a side past the limit has none) are listed under 委託.
-  const triggers = session.positions.reduce(
-    (count, { shares, exit }) =>
-      count + (exit && shares > 0 ? [exit.takeProfit, exit.stopLoss].filter((price) => price !== null).length : 0),
-    0,
+  // A holding's waiting 觸價單 (morning-exit.ts waitingTriggers: a side past the limit has none; none once one has
+  // fired and its sell waits, or the run is over) are listed under 委託.
+  const firing = new Set(
+    session.orders.filter((order) => order.status === "pending" && order.auto).map((order) => order.code),
   );
+  const triggers = session.completed
+    ? 0
+    : session.positions.reduce(
+        (count, { code, shares, exit }) =>
+          count +
+          (exit && shares > 0 && !firing.has(code)
+            ? [exit.takeProfit, exit.stopLoss].filter((price) => price !== null).length
+            : 0),
+        0,
+      );
   return {
     positions: session.positions.length,
     orders: session.orders.length + triggers,

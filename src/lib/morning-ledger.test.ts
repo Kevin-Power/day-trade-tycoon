@@ -26,6 +26,16 @@ test("ledgerSummary counts holdings, orders, pending orders and fills", () => {
     }),
     { positions: 1, orders: 3, pending: 0, fills: 0 },
   );
+  // One fired, its sell waiting: that sell is the one order listed for it, not the two 觸價單; a finished run has
+  // no 觸價單 waiting (2026-11-29).
+  const held = { code: "2330", shares: 1000, averageCost: 1465, exit: { takeProfit: 1490, stopLoss: 1450, fromMs: 0 } };
+  const firing = { ...order("pending"), id: "x", side: "sell" as const, auto: "takeProfit" as const, limitPrice: 1490 };
+  assert.deepEqual(ledgerSummary({ positions: [held], orders: [order("filled"), firing], fills: [] }), {
+    positions: 1, orders: 2, pending: 1, fills: 0,
+  });
+  assert.deepEqual(ledgerSummary({ positions: [held], orders: [order("filled")], fills: [], completed: true }), {
+    positions: 1, orders: 1, pending: 0, fills: 0,
+  });
 });
 
 test("a fill shows the second of its real trade; a run made before the trades were kept still shows its minute", () => {

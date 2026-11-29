@@ -21,7 +21,8 @@ export type MorningPlan = {
 };
 /**
  * A holding's 自動出場 prices, figured at its latest buy fill; only trades after `fromMs` (ms after 09:00) fire them.
- * null: past the day's 漲停／跌停, so none.
+ * null: past the day's 漲停／跌停, so none; or a 停利 that fired and whose waiting limit the learner's own sell
+ * replaced (2026-11-29).
  */
 export type MorningPositionExit = {
   takeProfit: number | null;
@@ -83,9 +84,14 @@ export type MorningOrder = {
   filledValue?: number;
   /** A limit whose first trade after it did not touch: it fills at its own price once the lots are there. */
   atLimit?: boolean;
-  /** The classroom's market sell for the plan's 自動出場 (the learner's own orders have none), and the trade price that fired it. */
+  /**
+   * The classroom's sell for the plan's 自動出場 (the learner's own orders have none), and the trade price that fired
+   * it. A 停損 sells at market; a 停利 is a limit at the 停利 price (`limitPrice`) since 2026-11-29.
+   */
   auto?: "takeProfit" | "stopLoss";
   triggerPrice?: number;
+  /** One stock's sale by the learner's 全部賣出 at the 10:00 stop or the 10:30 end (2026-11-29): at the last revealed trade. */
+  sellAll?: true;
 };
 export type MorningFill = {
   id: string;
@@ -201,6 +207,8 @@ export type MorningAction =
       entryMode?: "lightning";
     }
   | { action: "cancel"; requestId: string; id: string; expectedRevision: number; orderId: string }
+  /** Sells every holding at its last revealed trade; only at the 10:00 stop or the 10:30 end (2026-11-29). */
+  | { action: "sellAll"; requestId: string; id: string; expectedRevision: number }
   | {
       action: "finish";
       requestId: string;

@@ -21,16 +21,22 @@ import { cellSlice, CELL_MS, type TradeRow } from "./lessons/trades.ts";
 import {
   DEFAULT_EXIT,
   EXIT_CANCEL,
+  EXIT_REPLACED_CANCEL,
   exitPlanOf,
   exitPrices,
   exitTrigger,
   holdingBuyFees,
+  replaceableExit,
+  SELL_ALL_CANCEL,
   STOP_LOSS_TICK_CHOICES,
+  STOP_SWITCH_CANCEL,
   TAKE_PROFIT_TICK_CHOICES,
 } from "./morning-exit.ts";
 
 export const MORNING_STARTING_CASH = 10_000_000;
 export const MORNING_ADVANCE_INTERVAL = 1_000;
+/** 10:00, where the desk stops until the learner extends to 10:30 (morning-practice.tsx atCheckpoint). */
+export const MORNING_CHECKPOINT_CURSOR = 60;
 export const MORNING_MAX_ORDERS = 200;
 /** The latest revealed trades sent per stock when a run is opened. */
 export const MORNING_TAPE_LENGTH = 40;
@@ -150,6 +156,8 @@ export const morningActionSchema = z.discriminatedUnion("action", [
     })
     .strict(),
   z.object({ action: z.literal("finish"), ...existing, reflection: text }).strict(),
+  // 全部賣出 at the 10:00 stop or the 10:30 end (2026-11-29, class 12/1).
+  z.object({ action: z.literal("sellAll"), ...existing }).strict(),
 ]);
 export function parseMorningAction(input: unknown): MorningAction {
   const result = morningActionSchema.safeParse(input);
@@ -322,20 +330,25 @@ function armExit(state: MorningStoredState, source: MorningSource, code: string,
 }
 /**
  * A trade at `price` fired the holding's exit: the learner's waiting order of the stock gives way (a sell would sell
- * twice, a buy would be averaged with shares being sold), and the classroom places a market sell of the whole
- * holding at that moment.
+ * twice, a buy would be averaged with shares being sold), and the classroom sells the whole holding from that moment:
+ * 停損 at market; 停利 as a limit at the 停利 price (2026-11-29, class 12/1: a market 停利 of several lots filled at
+ * the average of the lots after the trigger, under 最低獲利檔, and 12 「停利出場」 lost money over three classes).
+ * `limit: false` (the old lessons, which fill at a minute's open) keeps the market sell.
  */
 function placeExit(
   state: MorningStoredState,
   position: MorningStoredState["positions"][number],
   price: number,
   cursor: number,
+  limit = true,
 ): MorningOrder {
   const waiting = learnerPending(state);
   if (waiting?.code === position.code) {
     waiting.status = "cancelled";
     waiting.reason = EXIT_CANCEL;
   }
+  const kind = exitTrigger(position.exit!, price)!;
+  const takeProfit = position.exit!.takeProfit;
   const order: MorningOrder = {
     id: autoOrderId(state),
     code: position.code,
@@ -343,11 +356,36 @@ function placeExit(
     shares: position.shares,
     status: "pending",
     submittedCursor: cursor,
-    auto: exitTrigger(position.exit!, price)!,
+    ...(limit && kind === "takeProfit" && takeProfit !== null ? { limitPrice: takeProfit } : {}),
+    auto: kind,
     triggerPrice: price,
   };
   state.orders.push(order);
   return order;
+}
+/**
+ * A 自動出場 sell meets `rows` (from its trigger on, or a later cell's). A 停利 limit still short of its lots when a
+ * trade reaches the holding's 停損 is cancelled, and the 停損's market sell takes over from that trade on: the holding
+ * is never left without its stop while the 停利 waits (2026-11-29).
+ */
+function matchExit(
+  state: MorningStoredState,
+  source: MorningSource,
+  order: MorningOrder,
+  rows: readonly TradeRow[],
+  cell: number,
+): void {
+  const position =
+    order.auto === "takeProfit" && order.limitPrice !== undefined
+      ? state.positions.find((item) => item.code === order.code)
+      : undefined;
+  const stop = position?.exit?.stopLoss ?? null;
+  const at = stop === null ? -1 : rows.findIndex(([, price]) => price <= stop);
+  matchInCell(state, source, order, at < 0 ? rows : rows.slice(0, at));
+  if (at < 0 || order.status !== "pending" || !position || !state.positions.includes(position)) return;
+  order.status = "cancelled";
+  order.reason = STOP_SWITCH_CANCEL;
+  matchInCell(state, source, placeExit(state, position, rows[at][1], cell), rows.slice(at));
 }
 /** An old lesson: a waiting order meets this minute's OPEN only; limits wait, never infer intraminute fills. */
 function advanceOnOpens(state: MorningStoredState, source: MorningSource, pending: MorningOrder | undefined): void {
@@ -368,7 +406,7 @@ function advanceOnOpens(state: MorningStoredState, source: MorningSource, pendin
     if (!position.exit || position.exit.fromMs >= state.cursor * CELL_MS) continue;
     const bar = barAt(source, position.code, state.cursor);
     if (!exitTrigger(position.exit, bar.o)) continue;
-    fillOrder(state, placeExit(state, position, bar.o, state.cursor), bar.o, { t: bar.t }, "");
+    fillOrder(state, placeExit(state, position, bar.o, state.cursor, false), bar.o, { t: bar.t }, "");
   }
   state.cursor++;
   if (state.cursor === source.catalog.maxCursor && pending?.status === "pending") {
@@ -409,9 +447,15 @@ function matchInCell(
   }
   if (result.atLimit) order.atLimit = true;
 }
-/** The classroom's 自動出場 sell of `code` is waiting (no learner order of the stock may be sent meanwhile). */
+/**
+ * The classroom's 自動出場 sell of `code` is waiting: no learner order of the stock may be sent meanwhile, except a
+ * sell that replaces a waiting 停利 limit (replaceableExit).
+ */
 function exitWaiting(state: MorningStoredState, code: string): boolean {
-  return state.orders.some((order) => order.status === "pending" && order.auto && order.code === code);
+  return waitingExit(state, code) !== undefined;
+}
+function waitingExit(state: MorningStoredState, code: string): MorningOrder | undefined {
+  return state.orders.find((order) => order.status === "pending" && order.auto && order.code === code);
 }
 /** The index in `rows` of the first trade after the holding's fill at or past its 停利／停損; −1: none. */
 function exitAt(position: MorningStoredState["positions"][number], rows: readonly TradeRow[]): number {
@@ -421,8 +465,8 @@ function exitAt(position: MorningStoredState["positions"][number], rows: readonl
 /**
  * A real run's cell. The classroom's 自動出場 sells still waiting meet its trades first. Then the learner's waiting
  * order, unless its stock's 停利／停損 is reached at or before the trade that would fill it: then the exit goes first
- * and the order is cancelled. Then each armed holding: its first trade at or past 停利／停損 places a market sell of
- * the whole holding, which meets the trades from that one on.
+ * and the order is cancelled. Then each armed holding: its first trade at or past 停利／停損 places a sell of the
+ * whole holding (placeExit), which meets the trades from that one on (matchExit).
  */
 function advanceOnTrades(state: MorningStoredState, source: MorningSource, pending: MorningOrder | undefined): void {
   const cell = state.cursor;
@@ -430,21 +474,21 @@ function advanceOnTrades(state: MorningStoredState, source: MorningSource, pendi
   for (const code of runCodes(state, source)) cellBar(source, code, cell);
   const rowsOf = (code: string) => cellSlice(stockTrades(source, code), cell);
   for (const order of state.orders.filter((item) => item.status === "pending" && item.auto))
-    matchInCell(state, source, order, rowsOf(order.code));
+    matchExit(state, source, order, rowsOf(order.code), cell);
   if (pending) {
     const rows = rowsOf(pending.code);
     const position = state.positions.find((item) => item.code === pending.code);
     const at = position && !exitWaiting(state, pending.code) ? exitAt(position, rows) : -1;
     const result = at >= 0 ? matchOrder({ ...pending, lots: pending.shares / LOT_SHARES }, rows) : null;
     if (position && result && (result.kind !== "fill" || rows[at][0] <= result.ms))
-      matchInCell(state, source, placeExit(state, position, rows[at][1], cell), rows.slice(at));
+      matchExit(state, source, placeExit(state, position, rows[at][1], cell), rows.slice(at), cell);
     else matchInCell(state, source, pending, rows);
   }
   for (const position of [...state.positions]) {
     if (!state.positions.includes(position) || exitWaiting(state, position.code)) continue;
     const rows = rowsOf(position.code);
     const at = exitAt(position, rows);
-    if (at >= 0) matchInCell(state, source, placeExit(state, position, rows[at][1], cell), rows.slice(at));
+    if (at >= 0) matchExit(state, source, placeExit(state, position, rows[at][1], cell), rows.slice(at), cell);
   }
   state.cursor++;
   if (state.cursor === source.catalog.maxCursor)
@@ -586,12 +630,25 @@ export function applyMorningAction(
     );
     if (action.side === "buy" && knownNotional + commission(knownNotional) > state.cash)
       throw new MorningError(400, "目前模擬資金不足，無法委託");
-    if (exitWaiting(state, action.code)) throw new MorningError(409, "這檔正在自動出場，請等它成交");
-    if (
-      action.side === "sell" &&
-      (state.positions.find((item) => item.code === action.code)?.shares ?? 0) < shares
-    )
+    // A 停利 limit waiting for its lots may wait long: the learner's own sell replaces it (2026-11-29, class 12/1).
+    // A buy waits for it, and a 停損's market sell, which fills on the next trades, is never replaced.
+    const exiting = waitingExit(state, action.code);
+    const replacing = exiting && action.side === "sell" && replaceableExit(exiting) ? exiting : undefined;
+    if (exiting && !replacing)
+      throw new MorningError(
+        409,
+        replaceableExit(exiting) ? "這檔的停利單還在等成交，先不能再買" : "這檔正在自動出場，請等它成交",
+      );
+    const holding = state.positions.find((item) => item.code === action.code);
+    if (action.side === "sell" && (holding?.shares ?? 0) < shares)
       throw new MorningError(400, "只可賣出已持有股數，本課程不提供放空");
+    if (replacing) {
+      replacing.status = "cancelled";
+      replacing.reason = EXIT_REPLACED_CANCEL;
+      // The 停利 fired once already and the learner took the sale over: it is not armed again, or its next trade at
+      // or over it would cancel the learner's sell. The 停損 stays armed, so the holding keeps its stop.
+      if (holding?.exit) holding.exit = { ...holding.exit, takeProfit: null };
+    }
     state.orders.push({
       id: action.requestId,
       code: action.code,
@@ -607,10 +664,42 @@ export function applyMorningAction(
       throw new MorningError(409, "這筆委託已不在等待成交狀態");
     pending.status = "cancelled";
     pending.reason = "由學員取消";
-  } else closeRun(state, action);
+  } else if (action.action === "sellAll") sellAllHoldings(state, source);
+  else closeRun(state, action);
   state.revision++;
   valueHoldings(state, source);
   return state;
+}
+/**
+ * 全部賣出 (2026-11-29, class 12/1: on 11/24, 13 runs ended still holding at 10:00, 10 of them at a loss, with no way
+ * to sell there but 延伸觀察): only where the replay stops, at 10:00 or at the 10:30 end, with something held. Every
+ * holding is sold at once at its last revealed trade, the price on screen, with the usual fee and 當沖 tax; the run's
+ * waiting orders (the learner's and 自動出場's) are cancelled first, and the holdings go with their 觸價單. Each sale
+ * is an order of its own, filled, as the ledger, notices and records read them.
+ */
+function sellAllHoldings(state: MorningStoredState, source: MorningSource): void {
+  if (state.cursor !== MORNING_CHECKPOINT_CURSOR && state.cursor !== source.catalog.maxCursor)
+    throw new MorningError(409, "只有在 10:00 暫停或 10:30 結束時可以全部賣出");
+  if (!state.positions.length) throw new MorningError(409, "目前沒有庫存可以賣出");
+  for (const order of state.orders)
+    if (order.status === "pending") {
+      order.status = "cancelled";
+      order.reason = SELL_ALL_CANCEL;
+    }
+  const t = state.cursor * 60;
+  for (const position of [...state.positions]) {
+    const order: MorningOrder = {
+      id: autoOrderId(state),
+      code: position.code,
+      side: "sell",
+      shares: position.shares,
+      status: "pending",
+      submittedCursor: state.cursor,
+      sellAll: true,
+    };
+    state.orders.push(order);
+    fillOrder(state, order, revealedPrice(state, source, position.code), { t }, "");
+  }
 }
 /** The checks every action on a saved run passes first, in this order. */
 function assertActionable(previous: MorningStoredState, action: Exclude<MorningAction, { action: "start" }>): void {

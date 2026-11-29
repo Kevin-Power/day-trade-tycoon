@@ -2,8 +2,9 @@ import type { Bar } from "./game/types.ts";
 import { deriveSwingHighs, type ConfirmedSwingHigh } from "./market/swing-highs.ts";
 import { formatPrice } from "./market/ticks.ts";
 import type { MorningCatalog, MorningState } from "./morning.ts";
-import { EXIT_NAME } from "./morning-exit.ts";
+import { SELL_ALERT } from "./morning-exit.ts";
 import { fillPriceText } from "./morning-ledger.ts";
+import { sellKinds } from "./morning-notices.ts";
 
 export type MorningAlertKind = "fill" | "swing-high" | "break-high" | "cross-up" | "cross-down";
 export type MorningAlert = { t: number; kind: MorningAlertKind; code: string; text: string };
@@ -77,15 +78,17 @@ export function deriveMorningAlerts(catalog: MorningCatalog, state: MorningState
         alerts.push({ t, kind: "cross-down", code: symbol.code, text: `${symbol.name} 跌破昨收 ${reference}` });
     }
   }
+  // A sell the classroom made says what it was; a 停利 that lost money is never called 停利 (2026-11-29).
+  const kinds = sellKinds(state);
   for (const fill of state.fills) {
     if (!Number.isFinite(fill.t) || fill.t > cutoff) continue;
     const name = catalog.symbols.find((item) => item.code === fill.code)?.name ?? fill.code;
-    const auto = state.orders.find((order) => order.id === fill.id)?.auto;
+    const kind = kinds.get(fill.id);
     alerts.push({
       t: fill.t,
       kind: "fill",
       code: fill.code,
-      text: `${auto ? `自動${EXIT_NAME[auto]}成交` : "你的委託成交"}：${name} ${fill.side === "buy" ? "買進" : "賣出"} ${fill.shares / 1000} 張 @ ${fillPriceText(fill.price)}`,
+      text: `${kind ? SELL_ALERT[kind] : "你的委託成交"}：${name} ${fill.side === "buy" ? "買進" : "賣出"} ${fill.shares / 1000} 張 @ ${fillPriceText(fill.price)}`,
     });
   }
   // Order by when each event became visible: a fill happens at a minute's open but is revealed
