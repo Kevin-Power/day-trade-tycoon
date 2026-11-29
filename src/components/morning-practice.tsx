@@ -104,7 +104,7 @@ import {
   shortDate,
 } from "@/lib/lesson-choice";
 import { cn, formatTime } from "@/lib/utils";
-import { addQuickReview, hasQuickReview, quickReviews } from "@/lib/review-quick";
+import { addQuickReview, hasQuickReview, quickReviews, reviewQuestions } from "@/lib/review-quick";
 import { formatPrice } from "@/lib/market/ticks";
 import {
   DESK_EMA_PERIODS,
@@ -2263,7 +2263,8 @@ function ReflectionForm({
 }) {
   const [reflection, setReflection] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const exercise = getMorningExercise(session.plan.exerciseId);
+  // 2026-11-29 (class 12/1): a 突破前高 plan is asked 突破前高's questions, not 第 1 課's (the default lesson).
+  const questions = reviewQuestions(session.plan.entry, getMorningExercise(session.plan.exerciseId));
   const quickLabel = useId();
   return (
     <form
@@ -2283,11 +2284,11 @@ function ReflectionForm({
         檔 · 待處理委託 {session.orders.filter((item) => item.status === "pending").length}{" "}
         筆。請先核對下方紀錄。
       </p>
-      {exercise && (
+      {questions && (
         <div className="rounded-xl border border-border p-4">
-          <h3 className="text-lg font-semibold">{exercise.title} · 復盤想一想</h3>
+          <h3 className="text-lg font-semibold">{questions.title} · 復盤想一想</h3>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-relaxed text-muted">
-            {exercise.review.map((item) => (
+            {questions.questions.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>

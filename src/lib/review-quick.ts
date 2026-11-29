@@ -33,6 +33,21 @@ export function quickReviews(entry: string): readonly string[] {
   return QUICK_REVIEWS[planTemplateOf(entry)];
 }
 
+/**
+ * The 復盤 questions above the review (2026-11-29, class 12/1): a plan from a template gets that template's questions
+ * (matched as the one-tap sentences are), a plan written by hand its lesson's. Without `?exercise=` every round was
+ * 第 1 課, so a 突破前高 plan used to be asked 第 1 課's K-line questions. Null when there is neither.
+ */
+export function reviewQuestions(
+  entry: string,
+  exercise?: { title: string; review: readonly string[] },
+): { title: string; questions: readonly string[] } | null {
+  const id = planTemplateOf(entry);
+  const template = id === "custom" ? undefined : PLAN_TEMPLATES.find((item) => item.id === id);
+  if (template) return { title: template.title, questions: template.review };
+  return exercise ? { title: exercise.title, questions: exercise.review } : null;
+}
+
 /** The sentences already in the text (split at 。；; or a new line). */
 function sentencesOf(text: string): string[] {
   return text
