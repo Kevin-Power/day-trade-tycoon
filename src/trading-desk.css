@@ -5551,6 +5551,11 @@ html:has(.trading-desk) #app {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* While a 停利 limit waits for lots (2026-11-29): the line says what 賣出 does to it. */
+.trading-desk .td-tradebar-risk[data-note] {
+  color: var(--td-warn);
+  font-family: var(--font-sans);
+}
 .trading-desk .td-tradebar-risk [data-tone="down"] {
   color: var(--td-down);
 }

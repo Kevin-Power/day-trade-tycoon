@@ -21,10 +21,12 @@ import { cellSlice, CELL_MS, type TradeRow } from "./lessons/trades.ts";
 import {
   DEFAULT_EXIT,
   EXIT_CANCEL,
+  EXIT_REPLACED_CANCEL,
   exitPlanOf,
   exitPrices,
   exitTrigger,
   holdingBuyFees,
+  replaceableExit,
   SELL_ALL_CANCEL,
   STOP_LOSS_TICK_CHOICES,
   STOP_SWITCH_CANCEL,
@@ -445,9 +447,15 @@ function matchInCell(
   }
   if (result.atLimit) order.atLimit = true;
 }
-/** The classroom's 自動出場 sell of `code` is waiting (no learner order of the stock may be sent meanwhile). */
+/**
+ * The classroom's 自動出場 sell of `code` is waiting: no learner order of the stock may be sent meanwhile, except a
+ * sell that replaces a waiting 停利 limit (replaceableExit).
+ */
 function exitWaiting(state: MorningStoredState, code: string): boolean {
-  return state.orders.some((order) => order.status === "pending" && order.auto && order.code === code);
+  return waitingExit(state, code) !== undefined;
+}
+function waitingExit(state: MorningStoredState, code: string): MorningOrder | undefined {
+  return state.orders.find((order) => order.status === "pending" && order.auto && order.code === code);
 }
 /** The index in `rows` of the first trade after the holding's fill at or past its 停利／停損; −1: none. */
 function exitAt(position: MorningStoredState["positions"][number], rows: readonly TradeRow[]): number {
@@ -622,12 +630,25 @@ export function applyMorningAction(
     );
     if (action.side === "buy" && knownNotional + commission(knownNotional) > state.cash)
       throw new MorningError(400, "目前模擬資金不足，無法委託");
-    if (exitWaiting(state, action.code)) throw new MorningError(409, "這檔正在自動出場，請等它成交");
-    if (
-      action.side === "sell" &&
-      (state.positions.find((item) => item.code === action.code)?.shares ?? 0) < shares
-    )
+    // A 停利 limit waiting for its lots may wait long: the learner's own sell replaces it (2026-11-29, class 12/1).
+    // A buy waits for it, and a 停損's market sell, which fills on the next trades, is never replaced.
+    const exiting = waitingExit(state, action.code);
+    const replacing = exiting && action.side === "sell" && replaceableExit(exiting) ? exiting : undefined;
+    if (exiting && !replacing)
+      throw new MorningError(
+        409,
+        replaceableExit(exiting) ? "這檔的停利單還在等成交，先不能再買" : "這檔正在自動出場，請等它成交",
+      );
+    const holding = state.positions.find((item) => item.code === action.code);
+    if (action.side === "sell" && (holding?.shares ?? 0) < shares)
       throw new MorningError(400, "只可賣出已持有股數，本課程不提供放空");
+    if (replacing) {
+      replacing.status = "cancelled";
+      replacing.reason = EXIT_REPLACED_CANCEL;
+      // The 停利 fired once already and the learner took the sale over: it is not armed again, or its next trade at
+      // or over it would cancel the learner's sell. The 停損 stays armed, so the holding keeps its stop.
+      if (holding?.exit) holding.exit = { ...holding.exit, takeProfit: null };
+    }
     state.orders.push({
       id: action.requestId,
       code: action.code,

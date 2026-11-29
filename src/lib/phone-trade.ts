@@ -4,7 +4,7 @@
 // cannot pay for, a second look at a buy of half the cash or more. Pure; nothing here sends an order.
 import type { MorningExitPlan, MorningState } from "./morning.ts";
 import { formatPrice } from "./market/ticks.ts";
-import { EXIT_NAME, exitMoney, exitMoneyParts } from "./morning-exit.ts";
+import { EXIT_NAME, exitMoney, exitMoneyParts, replaceableExit } from "./morning-exit.ts";
 import { lotProgress } from "./morning-ledger.ts";
 import { MAX_LOTS } from "./morning-lots.ts";
 import { exceedsCash, isLargeOrder } from "./morning-orders.ts";
@@ -75,6 +75,8 @@ export type PhoneTradeView =
        * 「停利 ≈ +8,400」. Absent without a price or with 自動出場 off.
        */
       risk?: { stopLoss: string | null; takeProfit: string | null };
+      /** In the line's place while a 停利 limit waits for lots: what 賣出 does to it (2026-11-29). */
+      note?: string;
     }
   /**
    * The 10:00 stop with something held (2026-11-29): no order can be sent here, so instead of two buttons that say
@@ -111,6 +113,8 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
   if (checkpoint && holdsAny) return { kind: "stopped", text: STOP_SELL_HINT, hint: "要再下單，先按「延伸觀察至 10:30」" };
   const holdingLots = (session.positions.find((position) => position.code === code)?.shares ?? 0) / 1000;
   const exiting = session.orders.find((order) => order.status === "pending" && order.auto && order.code === code);
+  // A 停利 limit waiting for lots: 賣出 replaces it with the learner's own market sell (2026-11-29); 買進 waits.
+  const replaceable = exiting !== undefined && replaceableExit(exiting);
   const closed = atEnd || session.completed;
   const open = !closed && !checkpoint && session.cursor >= 1;
   const price =
@@ -129,7 +133,9 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
       (sending === "buy"
         ? "送出中…"
         : exiting
-          ? "觸價賣出中"
+          ? replaceable
+            ? "停利等成交"
+            : "觸價賣出中"
           : short
             ? "資金不足"
             : large && armed && amount !== null
@@ -140,13 +146,17 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
     tap: large && !short && !armed ? "arm" : "send",
   };
   const sell: PhoneTradeButton & { lots: number } = {
-    enabled: open && !busy && !exiting && holdingLots > 0,
+    enabled: open && !busy && (!exiting || replaceable) && holdingLots > 0,
     label: "賣出",
     sub:
       shut ??
       (sending === "sell"
         ? "送出中…"
-        : exiting?.auto
+        : replaceable
+          ? missed === "sell"
+            ? "未送出"
+            : "取代停利"
+          : exiting?.auto
           ? `${EXIT_NAME[exiting.auto]}觸發中`
           : holdingLots === 0
             ? "沒有庫存"
@@ -157,9 +167,12 @@ export function phoneTrade(input: PhoneTradeInput): PhoneTradeView {
                 : `全部 ${holdingLots} 張`),
     lots: sellLots,
   };
+  // A waiting 停利 limit is said over the buttons instead, with what 賣出 does to it.
+  if (open && replaceable && exiting?.limitPrice !== undefined)
+    return { kind: "ready", buy, sell, note: `停利單限價 ${formatPrice(exiting.limitPrice)} 等成交，按「賣出」改市價賣` };
   // While the bar can buy: what that buy would make or lose at its 停損 and 停利, at the price the amount uses.
   const money =
-    open && input.previousClose !== undefined
+    open && !exiting && input.previousClose !== undefined
       ? exitMoney({ price, lots, previousClose: input.previousClose, exit: input.exit })
       : null;
   const risk = exitMoneyParts(money);

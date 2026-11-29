@@ -414,6 +414,22 @@ test("全部賣出 reads as such in 委託回報, at the stop's price; the order
   );
 });
 
+test("a 停利 limit replaced by the learner's own sell reads 已撤回, and only the 停損 still waits (2026-11-29)", () => {
+  const replaced = run({
+    orders: [
+      { id: "A", code: "2330", side: "buy", shares: 2000, status: "filled", submittedCursor: 1, price: 1465 },
+      { id: "X", code: "2330", side: "sell", shares: 2000, status: "cancelled", submittedCursor: 30, auto: "takeProfit", triggerPrice: 1470, limitPrice: 1470, reason: "改用自己的賣單" },
+      { id: "O", code: "2330", side: "sell", shares: 2000, status: "pending", submittedCursor: 31, limitPrice: 1480 },
+    ],
+    fills: [{ id: "A", code: "2330", side: "buy", shares: 2000, price: 1465, fee: 2505, tax: 0, t: 60 }],
+    positions: [{ code: "2330", shares: 2000, averageCost: 1465, exit: { takeProfit: null, stopLoss: 1450, fromMs: 60_000, takeProfitTicks: 0 } }],
+  });
+  const texts = orderReports(replaced, NAMES, []).map(({ text }) => text);
+  assert.ok(texts[0].startsWith("停損觸價單 · 成交價 ≤ 1450"), texts[0]);
+  assert.ok(!texts.some((text) => text.startsWith("停利觸價單 · 成交價")), "no 停利 waits");
+  assert.ok(texts.includes("已撤回 · 停利觸價單 · 賣出 台積電 2 張 限價 1470 · 改用自己的賣單"), texts.join("\n"));
+});
+
 test("what is still held at the stop: one stock by name, several as a count, and 全部賣出's question", () => {
   assert.equal(holdingsLeft([], NAMES, "10:00"), null);
   assert.equal(holdingsLeft([{ code: "2330", shares: 0 }], NAMES, "10:00"), null);

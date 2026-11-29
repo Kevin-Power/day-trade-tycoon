@@ -22,6 +22,17 @@ export const EXIT_NAME = { takeProfit: "停利", stopLoss: "停損" } as const s
 export const EXIT_CANCEL = "自動出場時取消這檔的委託";
 /** A 停利 limit still waiting for its lots gives way to the 停損's market sell when a trade reaches the 停損. */
 export const STOP_SWITCH_CANCEL = "觸到停損，改市價賣出";
+/** A waiting 停利 limit gives way to the learner's own sell of the stock (2026-11-29). */
+export const EXIT_REPLACED_CANCEL = "改用自己的賣單";
+
+/**
+ * A fired 觸價單's sell that the learner's own sell may replace (2026-11-29): a 停利 limit, which can wait long for
+ * lots at its price. A 停損's market sell fills on the next trades, and so did a 停利 saved before limits; neither is.
+ */
+export function replaceableExit(order: Pick<MorningOrder, "auto" | "limitPrice">): boolean {
+  return order.auto === "takeProfit" && order.limitPrice !== undefined;
+}
+
 /** How each 觸價單 sells once it fires: 停利 at its own price (never lower), 停損 at market. */
 export const EXIT_SELL = { takeProfit: "限價", stopLoss: "市價" } as const satisfies Record<ExitKind, string>;
 

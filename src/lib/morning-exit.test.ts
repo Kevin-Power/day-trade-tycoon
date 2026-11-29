@@ -21,6 +21,7 @@ import {
   firingExitText,
   holdingBuyFees,
   holdingLevels,
+  replaceableExit,
   sellKindOf,
   stopLossExampleText,
   takeProfitExampleText,
@@ -141,6 +142,11 @@ test("a fired 觸價單 sells 停利 at its own price as a limit and 停損 at m
   assert.equal(exitSellText("stopLoss", null), "市價賣出");
   assert.equal(firingExitText({ auto: "takeProfit", limitPrice: 1115 }), "停利 限價 1115 賣出");
   assert.equal(firingExitText({ auto: "stopLoss" }), "停損 市價賣出");
+  // Only a 停利 limit can be replaced by the learner's own sell: a 停損's market sell, or a 停利 saved before limits, not.
+  assert.equal(replaceableExit({ auto: "takeProfit", limitPrice: 1115 }), true);
+  assert.equal(replaceableExit({ auto: "takeProfit" }), false);
+  assert.equal(replaceableExit({ auto: "stopLoss" }), false);
+  assert.equal(replaceableExit({}), false);
 });
 
 test("while a fired 觸價單's sell waits, that holding lists no 觸價單 waiting to fire; a run that is over lists none", () => {

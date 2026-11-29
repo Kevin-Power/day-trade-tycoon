@@ -10,6 +10,7 @@ import { readDisciplineInput } from "./discipline/records.server.ts";
 import { clearLessonCaches } from "./lessons/daily-lessons.server.ts";
 import type { MarketBarRow } from "./market-days.server.ts";
 import type { MorningBookCell, MorningReply, MorningResponse } from "./morning.ts";
+import type { TradeRow } from "./lessons/trades.ts";
 import { MORNING_LIMITS, MorningTraffic } from "./morning-traffic.server.ts";
 import { RETIRED_LESSONS } from "./morning-data.server.ts";
 import { loadMorningSession, mutateMorningSession, serveMorningRequest, type MorningDb } from "./morning-session.server.ts";
@@ -620,6 +621,40 @@ test("a run whose day's data changed can still be finished or abandoned, and a b
     const free = served(await get("bob"));
     assert.deepEqual([free.state, free.blockedRun, free.picker!.date], [null, undefined, "2026-10-28"]);
     assert.equal(free.records![0].abandoned, true);
+  });
+}));
+
+test("a sell that replaces a waiting 停利 limit goes through the API once; a retry gets the same run (2026-11-29)", () => withMarket(async (dir) => {
+  // 2317 trades 5 lots at 200 every minute but 09:03:01, 1 lot at 202. Bought 2 at 200 (fee 342), 停利 最低獲利檔 201
+  // fires there and waits for its second lot.
+  const trades: TradeRow[] = Array.from({ length: 90 }, (_, cell) => {
+    const price = cell === 3 ? 202 : 200;
+    return [cell * 60_000 + 1_000, price, cell === 3 ? 1 : 5, price - 0.5, price];
+  });
+  await writeDay(dir, "2026-10-28", [...SIX_ALL_MORNING.filter((stock) => stock.code !== "2317"), { code: "2317", referencePrice: 200, tradeValue: 8_000_000, trades }]);
+  await withClassroom(async (classroom) => {
+    const { post } = api(classroom, dir);
+    const start = { action: "start", requestId: randomUUID(), plan: { ...plan("2317"), exit: { takeProfitTicks: 0, stopLossTicks: 10 } }, codes: ["2317"] };
+    let run = served(await post("alice", start, 0)).state!;
+    run = served(await post("alice", advanceOf(run), 1_000)).state!;
+    run = served(await post("alice", {
+      action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "buy", lots: 2,
+    }, 1_100)).state!;
+    let now = 2_000;
+    while (run.cursor < 4) {
+      run = served(await post("alice", advanceOf(run), now)).state!;
+      now += 1_000;
+    }
+    const waiting = run.orders.at(-1)!;
+    assert.deepEqual([waiting.auto, waiting.status, waiting.limitPrice], ["takeProfit", "pending", 201]);
+    const sell = { action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "sell", lots: 2 };
+    const replaced = served(await post("alice", sell, now)).state!;
+    assert.deepEqual([replaced.orders[1].status, replaced.orders[1].reason], ["cancelled", "改用自己的賣單"]);
+    assert.deepEqual([replaced.orders[2].id, replaced.orders[2].status, replaced.orders[2].auto], [sell.requestId, "pending", undefined]);
+    assert.equal(replaced.positions[0].exit?.takeProfit, null);
+    // The same request again: the same run, no second sell.
+    const again = served(await post("alice", sell, now + 100)).state!;
+    assert.deepEqual([again.revision, again.orders.length], [replaced.revision, replaced.orders.length]);
   });
 }));
 

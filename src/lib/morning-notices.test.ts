@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { MorningState } from "./morning.ts";
 import { holdingText, orderNotices, sellKinds, sellResults, signedMoney, type OrderNoticeView } from "./morning-notices.ts";
-import { EXIT_CANCEL, SELL_ALL_CANCEL, STOP_SWITCH_CANCEL } from "./morning-exit.ts";
+import { EXIT_CANCEL, EXIT_REPLACED_CANCEL, SELL_ALL_CANCEL, STOP_SWITCH_CANCEL } from "./morning-exit.ts";
 
 type Fill = MorningState["fills"][number];
 type Order = MorningState["orders"][number];
@@ -169,6 +169,15 @@ test("a 停利 limit that gave way to the 停損's market sell is not said as �
     orderNotices(before, after, NAMES).map((notice) => notice.label),
     ["停損出場"],
   );
+  // Replaced by the learner's own sell: the learner's doing, not said as 未成交 either.
+  const replaced = view({
+    fills: BUYS,
+    orders: [
+      order("T", "cancelled", { auto: "takeProfit", limitPrice: 1815, triggerPrice: 1815, reason: EXIT_REPLACED_CANCEL }),
+      order("O", "pending"),
+    ],
+  });
+  assert.deepEqual(orderNotices(before, replaced, NAMES), []);
 });
 
 test("a buy whose fill set 觸價單 says so under it: 已送出觸價單：停利／停損 (2026-11-06, 石大哥)", () => {

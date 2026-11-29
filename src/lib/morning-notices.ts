@@ -6,6 +6,7 @@ import type { MorningState } from "./morning.ts";
 import {
   EXIT_CANCEL,
   EXIT_NAME,
+  EXIT_REPLACED_CANCEL,
   SELL_ALL_CANCEL,
   SELL_NOTICE,
   sellKindOf,
@@ -33,14 +34,16 @@ export type OrderNotice = {
 };
 
 /**
- * Endings that need no notice: the learner's own (全部賣出 included), a sell that gave way to 自動出場, and a 停利 limit
- * that gave way to the 停損's market sell (whose fills are said instead).
+ * Endings that need no notice: the learner's own (全部賣出, and a 停利 limit replaced by the learner's sell, included),
+ * a sell that gave way to 自動出場, and a 停利 limit that gave way to the 停損's market sell (whose fills are said
+ * instead).
  */
 const OWN_ENDINGS = new Set([
   "由學員取消",
   "結束練習時取消尚未成交委託",
   "放棄這局時取消尚未成交委託",
   SELL_ALL_CANCEL,
+  EXIT_REPLACED_CANCEL,
   EXIT_CANCEL,
   STOP_SWITCH_CANCEL,
 ]);

@@ -21,7 +21,8 @@ export type MorningPlan = {
 };
 /**
  * A holding's 自動出場 prices, figured at its latest buy fill; only trades after `fromMs` (ms after 09:00) fire them.
- * null: past the day's 漲停／跌停, so none.
+ * null: past the day's 漲停／跌停, so none; or a 停利 that fired and whose waiting limit the learner's own sell
+ * replaced (2026-11-29).
  */
 export type MorningPositionExit = {
   takeProfit: number | null;

@@ -101,6 +101,17 @@ test("while the classroom's 自動出場 sell of the stock waits, neither button
   assert.equal(other.buy.enabled, true);
 });
 
+test("while a 停利 limit waits for lots, 賣出 replaces it and 買進 waits (2026-11-29)", () => {
+  const view = ready(phoneTrade(input({ exit: { takeProfitTicks: 0, stopLossTicks: 10 }, previousClose: 1400 }, {
+    positions: [{ code: "2330", shares: 2000, averageCost: 1465 }],
+    orders: [order({ id: "auto", side: "sell", shares: 2000, auto: "takeProfit", limitPrice: 1470 })],
+  })));
+  assert.deepEqual([view.buy.enabled, view.buy.sub], [false, "停利等成交"]);
+  assert.deepEqual(view.sell, { enabled: true, label: "賣出", sub: "取代停利", lots: 2 });
+  assert.equal(view.note, "停利單限價 1470 等成交，按「賣出」改市價賣");
+  assert.equal(view.risk, undefined, "no buy, so no money line");
+});
+
 test("a buy the cash cannot pay for, its fee included, cannot be pressed and says so", () => {
   const view = ready(phoneTrade(input({ lots: 7 }, { cash: 10_000_000 })));
   assert.deepEqual(view.buy, { enabled: false, label: "買進", sub: "資金不足", tap: "send" });

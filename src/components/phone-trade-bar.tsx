@@ -144,8 +144,14 @@ export function PhoneTradeBar({
     );
   return (
     <div className="td-tradebar" role="group" aria-label="快速下單">
-      {/* 2026-11-29 (class 12/1): what this buy loses at its 停損 and makes at its 停利, before it is sent. */}
-      {view.risk && (
+      {/* 2026-11-29 (class 12/1): what this buy loses at its 停損 and makes at its 停利, before it is sent; or, while
+          a 停利 limit waits for lots, what 賣出 does to it. */}
+      {view.note && (
+        <p className="td-tradebar-risk" data-note>
+          {view.note}
+        </p>
+      )}
+      {!view.note && view.risk && (
         <p className="td-tradebar-risk">
           {view.risk.stopLoss && <span data-tone="down">{view.risk.stopLoss}</span>}
           {view.risk.stopLoss && view.risk.takeProfit && <span aria-hidden>｜</span>}

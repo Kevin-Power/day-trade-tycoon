@@ -17,7 +17,14 @@ import type { Bar } from "./game/types.ts";
 import type { TradeRow } from "./lessons/trades.ts";
 import { commission, DAYTRADE_TAX } from "./market/ticks.ts";
 import { exceedsCash } from "./morning-orders.ts";
-import { DEFAULT_EXIT, EXIT_CANCEL, exitPrices, SELL_ALL_CANCEL, STOP_SWITCH_CANCEL } from "./morning-exit.ts";
+import {
+  DEFAULT_EXIT,
+  EXIT_CANCEL,
+  EXIT_REPLACED_CANCEL,
+  exitPrices,
+  SELL_ALL_CANCEL,
+  STOP_SWITCH_CANCEL,
+} from "./morning-exit.ts";
 import { VOLUME_CANCEL } from "./lessons/matching.ts";
 
 const plan: MorningPlan = {
@@ -1434,9 +1441,8 @@ test("a multi-lot 停利 never fills under the 停利 price: it waits for lots a
     { auto: "takeProfit", status: "pending", limitPrice: 102.5, triggerPrice: 102.5, filledLots: 1 },
   );
   assert.equal(state.positions[0].shares, 2000);
-  // Meanwhile the learner cannot sell (or buy) the stock a second time.
-  for (const side of ["sell", "buy"])
-    assert.throws(() => order(state, source, { code: "2330", side, lots: 1 }), { status: 409 });
+  // Meanwhile the learner cannot buy more of the stock (a sell of their own would replace the 停利: tested below).
+  assert.throws(() => order(state, source, { code: "2330", side: "buy", lots: 1 }), { status: 409 });
   state = advance(state, source);
   assert.equal(state.orders[1].status, "filled");
   assert.equal(state.fills[1].price, (102.5 + 103) / 2);
@@ -1480,6 +1486,54 @@ test("the 停損 takes over in the very minute the 停利 fired, when a trade af
   // 99 × 1, then 1 of the 3 lots at 100.5 at 09:05:45.
   assert.equal(state.fills[1].price, 99.75);
   assert.equal(state.fills[1].ms, 5 * CELL + 45_000);
+  assert.deepEqual(state.positions, []);
+});
+
+test("the learner's own sell replaces a waiting 停利 limit; the 停利 is not armed again, buys still wait", () => {
+  // Holding 2 at 100.5 (停利 102.5, 停損 99.1). 09:05:01 fires the 停利 with 1 lot; at 09:06 the learner sells at 103.
+  // 09:06:01 trades 102.5 again (it would fire the old 停利 and cancel the learner's sell), 09:06:20 2 lots at 103.
+  const source = runFixture(withTrades([[5, 1_000, 102.5, 1], [6, 1_000, 102.5, 1], [6, 20_000, 103, 2]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 6);
+  assert.deepEqual([state.orders[1].auto, state.orders[1].status, state.orders[1].limitPrice], ["takeProfit", "pending", 102.5]);
+  // A buy waits for it; a sell over the holding is refused and leaves the 停利 waiting.
+  assert.throws(() => order(state, source, { code: "2330", side: "buy", lots: 1 }), {
+    status: 409,
+    message: "這檔的停利單還在等成交，先不能再買",
+  });
+  assert.throws(() => order(state, source, { code: "2330", side: "sell", lots: 3 }), { status: 400 });
+  // A 停利 saved as a market sell before 2026-11-29 fills on the next trades: it is not replaced.
+  const legacy = structuredClone(state);
+  delete legacy.orders[1].limitPrice;
+  assert.throws(() => order(legacy, source, { code: "2330", side: "sell", lots: 2 }), {
+    status: 409,
+    message: "這檔正在自動出場，請等它成交",
+  });
+  state = order(state, source, { code: "2330", side: "sell", lots: 2, limitPrice: 103 });
+  assert.deepEqual([state.orders[1].status, state.orders[1].reason], ["cancelled", EXIT_REPLACED_CANCEL]);
+  const own = state.orders[2];
+  assert.deepEqual(
+    { side: own.side, shares: own.shares, status: own.status, limitPrice: own.limitPrice, auto: own.auto },
+    { side: "sell", shares: 2000, status: "pending", limitPrice: 103, auto: undefined },
+  );
+  assert.deepEqual(state.positions[0].exit, { takeProfit: null, stopLoss: 99.1, takeProfitTicks: 3, fromMs: CELL + 20_000 });
+  state = advance(state, source);
+  assert.equal(state.orders.length, 3, "no 停利 sold again by itself");
+  assert.deepEqual([state.orders[2].status, state.fills[1].price, state.fills[1].ms], ["filled", 103, 6 * CELL + 20_000]);
+  assert.deepEqual(state.positions, []);
+});
+
+test("after replacing the 停利, the learner's sell still gives way to the 停損: the holding keeps its stop", () => {
+  // The learner replaces the waiting 停利 with a limit sell at 104 that never fills; 09:07:01 trades 99, under 99.1.
+  const source = runFixture(withTrades([[5, 1_000, 102.5, 1], [7, 1_000, 99, 1]]));
+  let state = advance(beginExit(source), source);
+  state = order(state, source, { code: "2330", side: "buy", lots: 2 });
+  state = advanceTo(state, source, 6);
+  state = order(state, source, { code: "2330", side: "sell", lots: 2, limitPrice: 104 });
+  state = advanceTo(state, source, 8);
+  assert.deepEqual([state.orders[2].status, state.orders[2].reason], ["cancelled", EXIT_CANCEL]);
+  assert.deepEqual([state.orders[3].auto, state.orders[3].status, state.fills[1].price], ["stopLoss", "filled", 100]);
   assert.deepEqual(state.positions, []);
 });
 

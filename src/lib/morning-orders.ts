@@ -5,6 +5,7 @@ import type { MorningState } from "./morning.ts";
 import { commission, formatPrice } from "./market/ticks.ts";
 import {
   EXIT_NAME,
+  EXIT_REPLACED_CANCEL,
   exitSellText,
   firingExits,
   firingExitText,
@@ -170,6 +171,7 @@ export type OrderReport = {
 
 const clock = (seconds: number) => formatTime(seconds).slice(0, 5);
 const LEARNER_CANCEL = "由學員取消";
+const LEARNER_ENDINGS = new Set([LEARNER_CANCEL, SELL_ALL_CANCEL, EXIT_REPLACED_CANCEL]);
 
 /**
  * The fired 觸價單 sells still waiting for their lots and the holdings' waiting 觸價單 first (2026-11-06: so the
@@ -225,9 +227,9 @@ export function orderReports(
         },
       });
     } else if (order.status === "cancelled" || order.status === "rejected") {
-      // Withdrawn by the learner: by hand, or by 全部賣出 (2026-11-29).
+      // Withdrawn by the learner: by hand, by 全部賣出, or a 停利 limit replaced by their own sell (2026-11-29).
       const ended =
-        order.status === "cancelled" && (order.reason === LEARNER_CANCEL || order.reason === SELL_ALL_CANCEL) ? "已撤回" : "未成交";
+        order.status === "cancelled" && LEARNER_ENDINGS.has(order.reason ?? "") ? "已撤回" : "未成交";
       events.push({
         cursor: order.submittedCursor,
         report: {
