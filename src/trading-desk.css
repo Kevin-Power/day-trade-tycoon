@@ -478,8 +478,8 @@ html:has(.trading-desk) #app {
 }
 /* Wrapped onto two rows, the first row no longer stretches to 重來一局's 44px: every stop choice is a 44px target on
    phones and tablets (QA desk-class-1201 found 全部賣出 at 32px). */
-.trading-desk:not([data-layout="desktop"]) .td-banner-actions > .td-button,
-.trading-desk:not([data-layout="desktop"]) .td-abandon-confirm .td-banner-actions > .td-button {
+.trading-desk:not([data-layout="desktop"], [data-layout="senior"]) .td-banner-actions > .td-button,
+.trading-desk:not([data-layout="desktop"], [data-layout="senior"]) .td-abandon-confirm .td-banner-actions > .td-button {
   min-height: 44px;
 }
 .trading-desk .td-main > :is(.td-banner, .td-loading, section:not(.td-workbench)) {
