@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import { test } from "node:test";
 import ts from "typescript";
 import * as safeNext from "../src/lib/safe-next.ts";
+import * as loginErrors from "../src/lib/auth/login-errors.ts";
 
 // Invoke the real route components and submit handlers with controlled hook
 // state. Only identity, navigation and server calls are replaced; no browser
@@ -13,13 +14,15 @@ function fixture({
   saveProfile = async () => ({ ok: true }),
   loadProfile = async () => null,
   search = {},
+  authResult = null,
+  checkAccount = async () => ({ ok: true, exists: false }),
 } = {}) {
   const frames = new Map();
   let current;
   let component;
   let lastChildKey;
   const state = { user, isPending: false };
-  const calls = { signIn: [], signUp: [], profiles: [], navigate: [], signOut: [] };
+  const calls = { signIn: [], signUp: [], profiles: [], navigate: [], signOut: [], accountChecks: [] };
   const verified = { id: "student-a", name: "小安", email: "a@example.test" };
   const navigate = async (target) => {
     calls.navigate.push(target);
@@ -57,6 +60,7 @@ function fixture({
   };
   const auth = (kind) => async (data) => {
     calls[kind].push(data);
+    if (authResult) return authResult(kind, data);
     return { data: { user: verified }, error: null };
   };
   const dependencies = {
@@ -81,6 +85,14 @@ function fixture({
       authClient: { signIn: { email: auth("signIn") }, signUp: { email: auth("signUp") } },
       signOut: async (target) => {
         calls.signOut.push(target);
+      },
+    },
+    // The real mapping module: these tests check the words learners see.
+    "@/lib/auth/login-errors": loginErrors,
+    "@/lib/account-help": {
+      checkAccountEmail: async (input) => {
+        calls.accountChecks.push(input.data);
+        return checkAccount(input);
       },
     },
     "@/lib/auth/use-current-user": { useCurrentUserState: () => state },
@@ -311,4 +323,79 @@ test("an unsafe return path falls back to the lobby and sign-up mode opens the s
   assert.deepEqual(returning.calls.navigate.map((target) => target.href), ["/"]);
   const fresh = fixture({ search: { mode: "up" } });
   assert.ok(field(fresh.render(), "learner-name"), "sign-up mode shows the learner name field");
+});
+
+// 2026-11-29 (class 12/1): in the 11/24 class 12 of 13 account sign-ins failed behind Better Auth's English messages.
+const alertText = (tree) => nodes(tree).find((node) => node.props.role === "alert")?.props.children;
+const UNAUTHORIZED = { status: 401, code: "INVALID_EMAIL_OR_PASSWORD", message: "Invalid email or password" };
+async function signInWith(f, email = " A@Example.test ") {
+  const tree = f.render();
+  change(field(tree, "learner-email"), email);
+  change(field(tree, "learner-password"), "classroom-test-pass");
+  await submit(f.render());
+  return f.render();
+}
+
+test("an unknown email says it is not registered yet and points to 首次註冊", async () => {
+  const f = fixture({ authResult: () => ({ data: null, error: UNAUTHORIZED }), checkAccount: async () => ({ ok: true, exists: false }) });
+  const tree = await signInWith(f);
+  // The sandbox's objects come from another realm, so compare plain values.
+  assert.deepEqual(f.calls.accountChecks.map((input) => input.email), ["A@Example.test"], "asks once, with the trimmed email");
+  assert.equal(alertText(tree), loginErrors.LOGIN_MESSAGES.unknownEmail);
+  assert.match(alertText(tree), /「首次註冊」/);
+  assert.ok(field(tree, "learner-email"), "stays on the sign-in form");
+  assert.equal(f.calls.navigate.length, 0);
+});
+
+test("a wrong password for a real account says the password is wrong and to ask the teacher", async () => {
+  const f = fixture({ authResult: () => ({ data: null, error: UNAUTHORIZED }), checkAccount: async () => ({ ok: true, exists: true }) });
+  const tree = await signInWith(f);
+  assert.equal(alertText(tree), "密碼不對。忘記密碼請找講師幫你重設。");
+  assert.equal(field(tree, "learner-password").props.value, "classroom-test-pass", "the typed password stays for a retry");
+});
+
+test("when the account check cannot answer, the message names both email and password", async () => {
+  for (const checkAccount of [async () => ({ ok: false }), async () => { throw new TypeError("Failed to fetch"); }]) {
+    const f = fixture({ authResult: () => ({ data: null, error: UNAUTHORIZED }), checkAccount });
+    assert.equal(alertText(await signInWith(f)), loginErrors.LOGIN_MESSAGES.emailOrPassword);
+  }
+});
+
+test("rate limits, duplicate sign-ups, dropped connections and English messages all read as plain Chinese", async () => {
+  const limited = fixture({ authResult: () => ({ data: null, error: { status: 429, message: "Too many requests. Please try again later." } }) });
+  assert.equal(alertText(await signInWith(limited)), "試太多次了，請等一下再試。");
+  assert.equal(limited.calls.accountChecks.length, 0, "only the ambiguous 401 asks the server");
+
+  const duplicate = fixture({
+    authResult: () => ({ data: null, error: { status: 422, code: "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL", message: "User already exists. Use another email." } }),
+  });
+  button(duplicate.render(), "首次註冊").props.onClick();
+  let tree = duplicate.render();
+  change(field(tree, "learner-name"), "小安");
+  tree = await signInWith(duplicate, "a@example.test");
+  assert.equal(duplicate.calls.signUp.length, 1);
+  assert.equal(alertText(tree), "這個信箱已經註冊過了，請改用「登入帳號」。忘記密碼請找講師。");
+  assert.equal(duplicate.calls.accountChecks.length, 0);
+
+  const offline = fixture({ authResult: () => { throw new TypeError("Failed to fetch"); } });
+  assert.equal(alertText(await signInWith(offline)), "登入沒有成功，請再試一次。");
+
+  const reserved = fixture({ authResult: () => ({ data: null, error: { status: 403, message: "此帳號需由講師初始化入口建立" } }) });
+  assert.equal(alertText(await signInWith(reserved)), "此帳號需由講師初始化入口建立", "our own Chinese words pass through");
+
+  for (const f of [limited, duplicate, offline, reserved]) assert.doesNotMatch(alertText(f.render()), /[A-Za-z]{3,}/);
+});
+
+test("忘記密碼？ opens the ask-the-teacher help on the sign-in form only", async () => {
+  const f = fixture();
+  let tree = f.render();
+  assert.equal(nodes(tree).some((node) => typeof node.props.children === "string" && node.props.children.includes("請找講師")), false);
+  const forgot = button(tree, "忘記密碼？");
+  assert.equal(forgot.props["aria-expanded"], false);
+  forgot.props.onClick();
+  tree = f.render();
+  assert.equal(button(tree, "忘記密碼？").props["aria-expanded"], true);
+  assert.ok(nodes(tree).some((node) => node.props.children === "請找講師，在講師頁幫你重設密碼；講師會給你一組新密碼，用它登入就可以。"));
+  button(tree, "首次註冊").props.onClick();
+  assert.equal(button(f.render(), "忘記密碼？"), undefined, "sign-up has no forgotten password");
 });

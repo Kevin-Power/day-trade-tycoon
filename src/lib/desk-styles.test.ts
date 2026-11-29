@@ -56,3 +56,18 @@ test("the touch layouts' 自選 table has a plain vh height, and the dvh one onl
   assert.deepEqual(plain.map((rule) => rule.value), ["max(50vh, calc(var(--td-watch-fixed, 0px) + 5 * var(--td-watch-row) + 1px))"]);
   assert.deepEqual(dynamic.map((rule) => rule.value), ["max(50dvh, calc(var(--td-watch-fixed, 0px) + 5 * var(--td-watch-row) + 1px))"]);
 });
+
+test("phones held sideways put the 江波圖 beside the quote, at most 300px tall (2026-11-29)", () => {
+  const desk = sheets.find(({ name }) => name === "trading-desk.css")!.rules;
+  const sideways = desk.filter((rule) =>
+    rule.blocks.some((block) => block === "@media (orientation: landscape) and (max-height: 500px)"),
+  );
+  const canvas = sideways.filter((rule) => rule.property === "height" && rule.blocks.at(-1)!.endsWith(".td-chart-canvas"));
+  assert.deepEqual(
+    canvas.map((rule) => rule.value),
+    ["clamp(200px, calc(100vh - 180px), 300px)", "clamp(200px, calc(100dvh - 180px), 300px)"],
+  );
+  const areas = sideways.find((rule) => rule.property === "grid-template-areas");
+  assert.ok(areas && /\[data-layout="phone"\] \.td-center/.test(areas.blocks.at(-1)!));
+  assert.match(areas.value, /^"pane hero"\s+"pane bar"\s+"pane \."$/);
+});

@@ -13,7 +13,9 @@ import {
   TRADE_CACHE_LIMIT,
   buildRunSource,
   cachedTradeCount,
+  classFocusStock,
   clearLessonCaches,
+  lessonDayBreakouts,
   lessonIdFor,
   lessonPicker,
   listLessonDays,
@@ -216,7 +218,7 @@ test("picker never includes close, change or tradeValue of the lesson day", () =
   for (const hidden of ["1234.5", "234.5", "987654321", "61.25", "55555555", '"close"', '"change"', '"tradeValue"', '"rank"']) {
     assert.equal(json.includes(hidden), false, hidden);
   }
-  assert.deepEqual(Object.keys(picker).sort(), ["booksAvailable", "date", "defaults", "lessonId", "note", "symbols", "taiexAvailable"]);
+  assert.deepEqual(Object.keys(picker).sort(), ["booksAvailable", "date", "defaults", "focus", "lessonId", "note", "symbols", "taiexAvailable"]);
   assert.equal(picker.lessonId, "fubon-20261028-am");
   assert.equal(picker.date, "2026-10-28");
   assert.deepEqual(picker.symbols.map((symbol) => symbol.code), ["1101", "2002", "2317", "2330", "2454", "2603", "2881"]);
@@ -227,8 +229,10 @@ test("picker never includes close, change or tradeValue of the lesson day", () =
     code: "2330", name: "台積電", referencePrice: 1000, previousValue: 111_000_000, disposition: false,
   });
   assert.equal(picker.symbols.find((symbol) => symbol.code === "2881")!.previousValue, null);
-  // The day's default (up to 20, here all seven) goes out as codes in code order: no rank, no amount.
-  assert.deepEqual(picker.defaults, ["1101", "2002", "2317", "2330", "2454", "2603", "2881"]);
+  // The day's default (up to 20, here all seven) goes out as codes: no rank, no amount. The recommended 主角股 comes
+  // first (2026-11-29; no 過前高 anywhere here, so the most traded), the rest in code order.
+  assert.deepEqual(picker.defaults, ["2330", "1101", "2002", "2317", "2454", "2603", "2881"]);
+  assert.deepEqual(picker.focus, { code: "2330", by: "recommended" });
   assert.deepEqual(picker.note, { title: NO_LIST, detail: null });
   assert.equal(picker.taiexAvailable, false);
   assert.equal(picker.booksAvailable, false);
@@ -251,7 +255,7 @@ test("picker defaults: radar list, OTC counted, guest gets the top without radar
   });
 
   const guest = (await lessonPicker(dir, "2026-10-28", { guest: true }))!;
-  assert.deepEqual(guest.defaults, ["1101", "2317", "2330", "2454", "2603"]);
+  assert.deepEqual(guest.defaults, ["2330", "1101", "2317", "2454", "2603"]);
   assert.deepEqual(guest.note, { title: "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下", detail: null });
   assert.deepEqual(guest.symbols, member.symbols);
   const json = JSON.stringify(guest);
@@ -264,7 +268,7 @@ test("picker defaults: radar list, OTC counted, guest gets the top without radar
   await writeDay(dir, "2026-10-29", SIX);
   const stale = (await lessonPicker(dir, "2026-10-29", { guest: false }))!;
   assert.deepEqual(stale.note, { title: NO_LIST, detail: null });
-  assert.deepEqual(stale.defaults, ["1101", "2002", "2317", "2330", "2454", "2603"]);
+  assert.deepEqual(stale.defaults, ["2330", "1101", "2002", "2317", "2454", "2603"]);
 }));
 
 test("the default skips disposition and unpractisable", () => fixture(async (dir) => {
@@ -310,8 +314,9 @@ test("the default without a list: 20 stocks, 10,000 lots or more at 2,000 元 or
   await writeDay(dir, "2026-10-29", [...hard, { code: "2330", referencePrice: 2_000, tradeVolume: 10_000, tradeValue: 1 }, ...easy(18)]);
   const onTheLines = (await lessonPicker(dir, "2026-10-29", { guest: true }))!;
   assert.equal(onTheLines.defaults.includes("2330"), true);
-  // Fewer than twenty easy ones: the rest by turnover fill the twenty (川湖 first, it has the most turnover).
-  assert.deepEqual(onTheLines.defaults, [...easy(18).map((stock) => stock.code), "2059", "2330"].sort());
+  // Fewer than twenty easy ones: the rest by turnover fill the twenty (川湖 first, it has the most turnover). The
+  // most traded easy one opens the list as the 主角股 (no 過前高 in these two-trade mornings).
+  assert.deepEqual(onTheLines.defaults, ["2301", ...[...easy(18).map((stock) => stock.code), "2059", "2330"].sort().filter((code) => code !== "2301")]);
 }));
 
 test("buildRunSource rejects a code whose ticks disagree with bars", () => fixture(async (dir) => {
@@ -509,4 +514,86 @@ test("runBookCell: null without books, sizes only when the books manifest says l
   const lot = (await runBookCell(dir, "2026-10-28", "2330", 1))!;
   assert.equal(lot.sizes, true);
   assert.deepEqual(lot.start, { bids: [[100, 11]], asks: [[101, 5]] }); // the new file, not the cached one
+}));
+
+// ── 2026-11-29 (class 12/1): the 主角股 and the teacher's class lesson ──────────────────────────────────────────────
+
+/** One trade a minute through the morning: flat at `price`, then a 前高 at `at` and a close above it four minutes on. */
+const climbTrades = (price: number, at: number): TradeRow[] =>
+  Array.from({ length: 90 }, (_, minute) => {
+    const traded = minute < at ? price : [price + 3, price + 2, price + 1, price + 2][minute - at] ?? price + 4;
+    return [minute * 60_000 + 1_000, traded, 1, traded - 0.5, traded] as TradeRow;
+  });
+const flatTrades = (price: number): TradeRow[] =>
+  Array.from({ length: 90 }, (_, minute) => [minute * 60_000 + 1_000, price, 1, price - 0.5, price] as TradeRow);
+
+test("the default list opens on the stock whose 過前高 showed first from 09:10, even the least traded", () => fixture(async (dir) => {
+  await writeDay(dir, "2026-10-28", [
+    ...SIX.slice(0, 4).map((stock) => ({ ...stock, trades: flatTrades(stock.referencePrice!) })),
+    { ...SIX[4], trades: climbTrades(30, 2) }, // 1101: 過前高 seen at 09:07, before the window
+    { ...SIX[5], trades: climbTrades(20, 12) }, // 2002, the least traded: seen at 09:17
+  ]);
+  const guest = (await lessonPicker(dir, "2026-10-28", { guest: true }))!;
+  assert.deepEqual(guest.focus, { code: "2002", by: "recommended" });
+  assert.deepEqual(guest.defaults, ["2002", "1101", "2317", "2330", "2454", "2603"]);
+  const member = (await lessonPicker(dir, "2026-10-28", { guest: false }))!;
+  assert.deepEqual(member.focus, guest.focus, "no list: the same default, the same 主角股");
+  assert.deepEqual(member.defaults, guest.defaults);
+  // The teacher card sees the same: each stock's live 過前高 by code, and the recommendation.
+  assert.deepEqual(await lessonDayBreakouts(dir, "2026-10-28"), {
+    date: "2026-10-28",
+    stocks: [
+      { code: "1101", name: "台泥", times: [7 * 60] },
+      { code: "2002", name: "中鋼", times: [17 * 60] },
+      { code: "2317", name: "鴻海", times: [] },
+      { code: "2330", name: "台積電", times: [] },
+      { code: "2454", name: "聯發科", times: [] },
+      { code: "2603", name: "長榮", times: [] },
+    ],
+    recommended: "2002",
+  });
+  assert.equal(await lessonDayBreakouts(dir, "2026-10-29"), null);
+  // Nothing in the window: the earliest 過前高 before 10:00 (1101's at 09:07).
+  await writeDay(dir, "2026-10-29", [
+    ...SIX.slice(0, 5).map((stock) => (stock.code === "1101" ? { ...stock, trades: climbTrades(30, 2) } : stock)),
+    SIX[5],
+  ]);
+  assert.deepEqual((await lessonPicker(dir, "2026-10-29", { guest: true }))!.focus, { code: "1101", by: "recommended" });
+}));
+
+test("a class lesson gives members and guests the guests' top with the teacher's stock first", () => fixture(async (dir) => {
+  await writeDay(dir, "2026-10-27", SIX);
+  await writeDay(dir, "2026-10-28", [...SIX.slice(0, 5), { ...SIX[5], trades: climbTrades(20, 12) }]);
+  await putRadar(dir, "2026-10-27", ["2454", "2330"]); // members would get this list without a class
+  const member = (await lessonPicker(dir, "2026-10-28", { guest: false, classFocus: "2454" }))!;
+  const guest = (await lessonPicker(dir, "2026-10-28", { guest: true, classFocus: "2454" }))!;
+  assert.deepEqual(member, guest, "one screen for the whole class");
+  assert.deepEqual(member.focus, { code: "2454", by: "teacher" });
+  assert.deepEqual(member.defaults, ["2454", "1101", "2002", "2317", "2330", "2603"]);
+  assert.deepEqual(member.note, { title: "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下", detail: null });
+  // A stock no run can start on (not that day's, 上櫃, not traded) is no class lesson: each audience as usual.
+  for (const code of ["9999", "6488", "00878"]) {
+    const plain = (await lessonPicker(dir, "2026-10-28", { guest: false, classFocus: code }))!;
+    assert.deepEqual(plain.defaults, ["2330", "2454"], code);
+    assert.equal(plain.focus?.by, "recommended", code);
+  }
+}));
+
+test("a class stock outside the top takes the place of the least traded of them", () => fixture(async (dir) => {
+  const easy = Array.from({ length: 21 }, (_, index): Stock => ({
+    code: String(2301 + index), referencePrice: 100, tradeVolume: 30_000, tradeValue: 50_000_000 - index,
+  }));
+  await writeDay(dir, "2026-10-28", [...easy, { code: "2002", name: "中鋼", referencePrice: 20, tradeValue: 1 }]);
+  const plain = (await lessonPicker(dir, "2026-10-28", { guest: true }))!;
+  assert.equal(plain.defaults.length, 20);
+  assert.equal(plain.defaults.includes("2320"), true, "the twentieth by turnover");
+  const picker = (await lessonPicker(dir, "2026-10-28", { guest: true, classFocus: "2002" }))!;
+  assert.deepEqual(picker.focus, { code: "2002", by: "teacher" });
+  assert.equal(picker.defaults.length, 20);
+  assert.deepEqual(picker.defaults, ["2002", ...easy.slice(0, 19).map((stock) => stock.code)]);
+  assert.deepEqual(picker.note, { title: "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下", detail: "另加講師指定：2002 中鋼" });
+  assert.deepEqual(await classFocusStock(dir, "2026-10-28", "2002"), { code: "2002", name: "中鋼" });
+  assert.deepEqual(await classFocusStock(dir, "2026-10-28", "2321"), { code: "2321", name: "股2321" });
+  assert.equal(await classFocusStock(dir, "2026-10-28", "9999"), null);
+  assert.equal(await classFocusStock(dir, "2026-10-29", "2002"), null, "not an open day");
 }));

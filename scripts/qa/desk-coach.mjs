@@ -1,0 +1,94 @@
+// 石大哥's 講師平台 on a disposable desk-server runtime (2026-11-29, 「也要提供石大哥專屬講師平台」 → 專屬講師連結):
+// a fresh phone opens /coach/<token>, lands on /coach with the token gone from the address bar, and sees five tabs
+// (今晚上課, 全班成績, 學生復盤, 歷次上課, 上課工具) with numbers, nothing off the screen and no e-mail addresses. A
+// closed link says so; without the link (or a teacher/owner account) the coach API refuses. Links come from
+// scripts/hosting/teacher-pass.mjs.
+// Usage: node scripts/qa/desk-coach.mjs <label> <proxyPort>
+import { chromium } from "playwright";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { closeTeacherPass, createTeacherPass } from "../hosting/teacher-pass.mjs";
+
+const [label = "coach", proxyPort = "18811"] = process.argv.slice(2);
+const state = JSON.parse(
+  readFileSync(fileURLToPath(new URL(`../../artifacts/trading-desk-qa/server-${proxyPort}.json`, import.meta.url)), "utf8"),
+);
+const out = fileURLToPath(new URL(`../../artifacts/trading-desk-qa/${label}/`, import.meta.url));
+mkdirSync(out, { recursive: true });
+const failures = [];
+const notes = [];
+const fail = (message) => failures.push(message);
+const stamp = Date.now();
+const until = new Date(stamp + 3_600_000).toISOString();
+const open = createTeacherPass(state.runtime, { id: `qa-coach-${stamp}`, label: "石大哥 講師平台", until });
+const closed = createTeacherPass(state.runtime, { id: `qa-coach-closed-${stamp}`, label: "QA 關閉", until });
+closeTeacherPass(state.runtime, `qa-coach-closed-${stamp}`);
+
+// No link, no account: the coach API refuses (the app port, so no owner session from the QA proxy).
+for (const path of ["live", "history", "session"]) {
+  const response = await fetch(`${state.appBase}/api/coach/${path}`, { headers: { "sec-fetch-site": "same-origin" } });
+  if (response.status < 400) fail(`/api/coach/${path} answers ${response.status} without the link`);
+}
+
+const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320", width: 320, height: 640 }]) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${state.appBase}/coach/${open.token}?openExternalBrowser=1`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("tablist", { name: "講師平台" }).waitFor({ timeout: 25000 });
+    const url = new URL(page.url());
+    if (url.pathname !== "/coach") fail(`${viewport.name}: after the link the address is ${url.pathname}`);
+    if (page.url().includes(open.token)) fail(`${viewport.name}: the token is still in the address bar`);
+    if (!(await page.getByText("石大哥 講師平台").first().isVisible().catch(() => false))) fail(`${viewport.name}: no link label in the header`);
+    for (const [tab, expect] of [
+      ["今晚上課", /正在練習|走到哪一步/],
+      ["全班成績", /損益分布|今天還沒有|還沒有人/],
+      ["學生復盤", /篇|還沒有/],
+      ["歷次上課", /上課日|局|還沒有/],
+      ["上課工具", /上課行情/],
+    ]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await page.waitForTimeout(1500);
+      const panel = page.getByRole("tabpanel");
+      const text = (await panel.textContent().catch(() => "")) ?? "";
+      if (!expect.test(text)) fail(`${viewport.name} ${tab}: panel says 「${text.slice(0, 80)}」`);
+      if (/@[a-z0-9.-]+\.[a-z]{2,}/i.test(text)) fail(`${viewport.name} ${tab}: an e-mail address shows`);
+      const report = await page.evaluate(() => ({
+        overflowX: document.documentElement.scrollWidth - innerWidth,
+        small: [...document.querySelectorAll("main *")].filter((el) => el.childElementCount === 0 && el.textContent?.trim() && parseFloat(getComputedStyle(el).fontSize) < 12).length,
+      }));
+      if (report.overflowX > 0) fail(`${viewport.name} ${tab}: scrolls sideways by ${report.overflowX}px`);
+      if (report.small) fail(`${viewport.name} ${tab}: ${report.small} text items under 12px`);
+      await page.screenshot({ path: `${out}${viewport.name}-${tab}.png`, fullPage: true });
+    }
+    // The coach session survives a reload (cookie), without the token.
+    await page.goto(`${state.appBase}/coach`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("tablist", { name: "講師平台" }).waitFor({ timeout: 15000 }).catch(() => fail(`${viewport.name}: /coach does not reopen from the cookie`));
+    const live = await page.evaluate(async () => (await fetch("/api/coach/live")).status);
+    if (live !== 200) fail(`${viewport.name}: /api/coach/live answers ${live} with the link cookie`);
+    notes.push(`${viewport.name}: ok`);
+  } catch (error) {
+    fail(`${viewport.name}: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: `${out}${viewport.name}-error.png`, fullPage: true }).catch(() => {});
+  }
+  await context.close();
+
+  // A closed link, in a fresh browser.
+  const fresh = await browser.newContext({ viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const second = await fresh.newPage();
+  await second.goto(`${state.appBase}/coach/${closed.token}`, { waitUntil: "domcontentloaded" });
+  await second.getByText("這個講師連結已經關閉").first().waitFor({ timeout: 20000 })
+    .catch(() => fail(`${viewport.name}: a closed teacher link does not say so`));
+  if (second.url().includes(closed.token)) fail(`${viewport.name}: a closed token stays in the address bar`);
+  await second.screenshot({ path: `${out}${viewport.name}-closed.png`, fullPage: true });
+  await fresh.close();
+}
+await browser.close();
+writeFileSync(`${out}coach.json`, JSON.stringify({ failures, notes }, null, 1));
+for (const line of notes) console.log("note:", line);
+if (failures.length) {
+  console.log("FAILURES:\n" + failures.join("\n"));
+  process.exit(1);
+}
+console.log("coach: all checks passed");

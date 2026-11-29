@@ -24,7 +24,7 @@ import { TradeTape } from "@/components/trade-tape";
 import { useTickReplay } from "@/components/use-tick-replay";
 import { OrderNoticeToast } from "@/components/order-notice";
 import { useOrderNotice } from "@/components/use-order-notice";
-import { signedMoney } from "@/lib/morning-notices";
+import { sellKinds, signedMoney } from "@/lib/morning-notices";
 import { exitPlanText, holdingLevels } from "@/lib/morning-exit";
 import { fillPriceText } from "@/lib/morning-ledger";
 import {
@@ -40,6 +40,7 @@ import { IndexPanel } from "@/components/index-panel";
 import { WatchTable } from "@/components/watch-table";
 import { ChartToolbar, QuoteHero, QuoteLine } from "@/components/quote-hero";
 import { PhoneTradeBar } from "@/components/phone-trade-bar";
+import { SellAllButton } from "@/components/sell-all";
 import { SideBook } from "@/components/side-book";
 import { useGuestBootstrap } from "@/components/use-guest-bootstrap";
 import { AccessCard } from "@/components/access-card";
@@ -60,9 +61,11 @@ import { unlockChime } from "@/lib/celebration-sound";
 import { DisciplineCelebration } from "@/components/discipline-celebration";
 import type { Celebration } from "@/lib/discipline/score";
 import { useTerminalLayout, type TerminalLayout } from "@/lib/use-terminal-layout";
+import { useReplayPerf } from "@/lib/use-replay-perf";
 import { breakoutsOf, deriveMorningAlerts } from "@/lib/morning-alerts";
 import {
   classifySendFailure,
+  holdingsLeft,
   sendFailureMessage,
   sendFailureText,
   type LocalOrderFailure,
@@ -104,7 +107,7 @@ import {
   shortDate,
 } from "@/lib/lesson-choice";
 import { cn, formatTime } from "@/lib/utils";
-import { addQuickReview, hasQuickReview, quickReviews } from "@/lib/review-quick";
+import { addQuickReview, hasQuickReview, quickReviews, reviewQuestions } from "@/lib/review-quick";
 import { formatPrice } from "@/lib/market/ticks";
 import {
   DESK_EMA_PERIODS,
@@ -582,19 +585,24 @@ function MorningLesson({
     session && !showPlan && !retired && !completed && !auto && cursor <= 1 && !coachOpen && !atCheckpoint,
   );
   const atEnd = Boolean(catalog && cursor >= catalog.maxCursor);
+  // 2026-11-29 (class 12/1): frame gaps against hidden time while 播放 runs, to tell a stuck iPhone screen from a
+  // learner switching to LINE (src/lib/use-replay-perf.ts).
+  useReplayPerf({ playing: auto, speed, layout, checkpoint: atCheckpoint, completed });
   const nextAdvanceAt = session?.nextAdvanceAt ?? 0;
   const canAdvance = Boolean(
     session && !completed && !atCheckpoint && !atEnd && !busy && clock >= nextAdvanceAt,
   );
   const onDesk = (value: string | undefined) =>
     Boolean(value && catalog?.symbols.some((symbol) => symbol.code === value));
-  // The stock shown: the one picked, else the run's 主角股, else the first (a stock left out of the picked list in
-  // a new plan's preview is never shown).
+  // The stock shown: the one picked, else the run's 主角股, else (before a run) the day's 主角股 from the picker
+  // (2026-11-29), else the first (a stock left out of the picked list in a new plan's preview is never shown).
   const code = onDesk(selected)
     ? selected
     : onDesk(session?.plan.focusCode)
       ? session!.plan.focusCode
-      : (catalog?.symbols[0]?.code ?? "");
+      : showPlan && onDesk(picker?.focus?.code)
+        ? picker!.focus!.code
+        : (catalog?.symbols[0]?.code ?? "");
   const singlePane = layout === "phone" || layout === "senior";
   // The 江波圖's scale: the device's own choice once mounted, else 放大 on phones and ±10% on desks.
   const [storedScale, setStoredScale] = useState<string | null>(null);
@@ -934,6 +942,23 @@ function MorningLesson({
     if (next?.state) setFeedback("已更新撤單結果，請核對委託狀態。");
   }
 
+  /** 全部賣出 at the 10:00 stop or the 10:30 end (asked first, SellAllButton): every holding at the price on screen. */
+  async function sellAll() {
+    if (!session || session.completed) return;
+    setAuto(false);
+    setActed((count) => count + 1);
+    const next = await request(
+      {
+        action: "sellAll",
+        requestId: crypto.randomUUID(),
+        id: session.id,
+        expectedRevision: session.revision,
+      },
+      { lesson: session.lessonId },
+    );
+    if (next?.state) setFeedback("已全部賣出，請核對成交紀錄。");
+  }
+
   async function finish(reflection: string) {
     if (!session) return;
     setAuto(false);
@@ -1093,6 +1118,11 @@ function MorningLesson({
     [catalog],
   );
   const orderNotice = useOrderNotice(account, stockNames);
+  // Where the replay stops (10:00, or the 10:30 end): what is still held, for 全部賣出 (2026-11-29, class 12/1).
+  const stopHoldings =
+    account && !showPlan && (atCheckpoint || (atEnd && !completed))
+      ? holdingsLeft(account.positions, stockNames, atCheckpoint ? "10:00" : (catalog?.end ?? "10:30"))
+      : null;
   // Fills are read out as they show, and only those that happen while watching (not what a loaded run already had).
   useEffect(() => {
     if (!account || !catalog) return;
@@ -1104,7 +1134,7 @@ function MorningLesson({
       fillAnnouncement(
         fill,
         catalog.symbols.find((symbol) => symbol.code === fill.code)?.name ?? fill.code,
-        account.orders.find((order) => order.id === fill.id)?.auto,
+        sellKinds(account).get(fill.id),
       ),
     );
   }, [account, catalog, say]);
@@ -1356,21 +1386,42 @@ function MorningLesson({
               </div>
             )}
             {atCheckpoint && !showPlan && (
-              <div role="status" className="td-banner">
-                <h2>10:00，回看自己的計畫</h2>
-                <p>主要練習時段已結束。可以寫復盤，或選擇延伸至 10:30；系統不會自動平倉。</p>
+              // 2026-11-29 (class 12/1): with something still held the stop says so and offers 全部賣出 first (on
+              // 11/24, 13 runs ended here holding, 10 at a loss); without, it is as it was.
+              <div role="status" className="td-banner" data-holding={stopHoldings ? true : undefined}>
+                <h2>{stopHoldings ? stopHoldings.title : "10:00，回看自己的計畫"}</h2>
+                <p>
+                  {stopHoldings
+                    ? "主要練習時段已結束。可以現在全部賣出，或延伸觀察至 10:30 再決定。"
+                    : "主要練習時段已結束。可以寫復盤，或選擇延伸至 10:30。"}
+                </p>
                 <div className="td-banner-actions">
+                  {stopHoldings && (
+                    <SellAllButton
+                      question={stopHoldings.confirm}
+                      busy={Boolean(busy || error || notice)}
+                      disabled={replaying}
+                      onConfirm={() => void sellAll()}
+                    />
+                  )}
+                  {stopHoldings && (
+                    <button type="button" className="td-button" onClick={() => setExtended(true)}>
+                      延伸觀察至 10:30
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="td-button"
-                    data-variant="primary"
+                    data-variant={stopHoldings ? undefined : "primary"}
                     onClick={openReview}
                   >
                     現在寫復盤
                   </button>
-                  <button type="button" className="td-button" onClick={() => setExtended(true)}>
-                    延伸觀察至 10:30
-                  </button>
+                  {!stopHoldings && (
+                    <button type="button" className="td-button" onClick={() => setExtended(true)}>
+                      延伸觀察至 10:30
+                    </button>
+                  )}
                   {/* The stop learners got stuck at on 11/10: starting over is offered here too (asked first). */}
                   <AbandonRun
                     label="重來一局"
@@ -1381,12 +1432,28 @@ function MorningLesson({
                 </div>
               </div>
             )}
-            {atEnd && !completed && !showPlan && (
-              <p role="status" className="td-banner">
-                已到 {catalog.end}
-                ，本課沒有下一分鐘。請核對委託與剩餘庫存，再保存復盤；系統不會自動平倉。
-              </p>
-            )}
+            {atEnd && !completed && !showPlan &&
+              (stopHoldings ? (
+                <div role="status" className="td-banner" data-holding>
+                  <h2>{stopHoldings.title}</h2>
+                  <p>已到 {catalog.end}，本課沒有下一分鐘。可以全部賣出，再保存復盤。</p>
+                  <div className="td-banner-actions">
+                    <SellAllButton
+                      question={stopHoldings.confirm}
+                      busy={Boolean(busy || error || notice)}
+                      disabled={replaying}
+                      onConfirm={() => void sellAll()}
+                    />
+                    <button type="button" className="td-button" onClick={openReview}>
+                      現在寫復盤
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <p role="status" className="td-banner">
+                  已到 {catalog.end}，本課沒有下一分鐘。請核對委託與成交，再保存復盤。
+                </p>
+              ))}
           </HintBar>
         ) : undefined
       }
@@ -1629,6 +1696,7 @@ function MorningLesson({
                           catalog.lessonId + ":" + (session?.id ?? "first") + ":" + selectedExercise
                         }
                         symbols={picker ? catalog.symbols : []}
+                        defaultFocus={picker?.focus?.code}
                         exerciseId={selectedExercise}
                         busy={Boolean(busy)}
                         guest={guest}
@@ -2263,7 +2331,8 @@ function ReflectionForm({
 }) {
   const [reflection, setReflection] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const exercise = getMorningExercise(session.plan.exerciseId);
+  // 2026-11-29 (class 12/1): a 突破前高 plan is asked 突破前高's questions, not 第 1 課's (the default lesson).
+  const questions = reviewQuestions(session.plan.entry, getMorningExercise(session.plan.exerciseId));
   const quickLabel = useId();
   return (
     <form
@@ -2283,11 +2352,11 @@ function ReflectionForm({
         檔 · 待處理委託 {session.orders.filter((item) => item.status === "pending").length}{" "}
         筆。請先核對下方紀錄。
       </p>
-      {exercise && (
+      {questions && (
         <div className="rounded-xl border border-border p-4">
-          <h3 className="text-lg font-semibold">{exercise.title} · 復盤想一想</h3>
+          <h3 className="text-lg font-semibold">{questions.title} · 復盤想一想</h3>
           <ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-relaxed text-muted">
-            {exercise.review.map((item) => (
+            {questions.questions.map((item) => (
               <li key={item}>{item}</li>
             ))}
           </ul>

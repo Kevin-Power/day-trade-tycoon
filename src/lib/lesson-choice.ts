@@ -19,8 +19,11 @@ export const ABANDON_CONFIRM_TEXT = "確定放棄這局？放棄後不計紀律�
 /**
  * Asked by 重來一局 instead (2026-11-22): on 11/17, 32 of 45 restarts came at the 10:00 stop with no 復盤 written,
  * so starting over first offers to finish the round with one.
+ * 2026-11-29 (class 12/1): only the best round of each Taipei day scores (discipline/score.ts), so a written round
+ * no longer promises points; an abandoned round still shows in the records (已放棄), hence 「不計分」, not 「不留紀錄」.
  */
-export const RESTART_REVIEW_TEXT = "重來之前，要不要先寫復盤？寫完的這一局會留下紀錄、算紀律分數；直接重來就不計分。";
+export const RESTART_REVIEW_TEXT =
+  "重來之前，要不要先寫復盤？寫完的這一局會留下紀錄（紀律分數每天算最好的一局）；直接重來，這一局不計分。";
 /** How many search results the picker lists at once. */
 export const SEARCH_SHOWN = 20;
 

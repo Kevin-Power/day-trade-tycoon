@@ -1,0 +1,157 @@
+/* 石大哥's 講師平台 (/coach, 2026-11-29): the desk's ink (trading-desk.css --td-*), flat, 16px text for a phone held
+   in class. The shared cards inside (上課行情, 學生忘記密碼) read the same tokens, so they turn ink too. */
+html:has(.coach-page) {
+  color-scheme: dark;
+}
+html:has(.coach-page),
+html:has(.coach-page) body,
+html:has(.coach-page) #app {
+  background: #0b0e13;
+}
+.coach-page {
+  color-scheme: dark;
+  --color-bg: #0b0e13;
+  --color-bg-1: #10141b;
+  --color-surface: #10141b;
+  --color-surface-2: #171d27;
+  --color-elevated: #171d27;
+  --color-fg: #e9eef5;
+  --color-muted: #a7b1c0;
+  --color-subtle: #a7b1c0;
+  --color-border: #1c232d;
+  --color-border-strong: #2a3341;
+  --color-brand: #5b9bff;
+  --color-brand-fg: #ffffff;
+  --color-up: #ff5c66;
+  --color-down: #31d18a;
+  --color-warn: #ffb547;
+  min-height: 100dvh;
+  background: #0b0e13;
+  color: #e9eef5;
+  font-size: 16px;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+}
+.coach-container {
+  width: min(100%, 960px);
+  margin-inline: auto;
+  padding-inline: 16px;
+}
+.coach-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #0b0e13;
+  border-bottom: 1px solid #1c232d;
+}
+.coach-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.coach-tabs::-webkit-scrollbar {
+  display: none;
+}
+.coach-tab {
+  flex: none;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #a7b1c0;
+  font-size: 16px;
+  white-space: nowrap;
+}
+.coach-tab[aria-selected="true"],
+.coach-tab[aria-pressed="true"] {
+  border-color: #2d4b7d;
+  background: #182640;
+  color: #d6e6ff;
+  font-weight: 600;
+}
+.coach-panel {
+  border: 1px solid #1c232d;
+  border-radius: 8px;
+  background: #10141b;
+}
+.coach-tile {
+  border: 1px solid #1c232d;
+  border-radius: 8px;
+  background: #0e1218;
+  padding: 10px 12px;
+}
+.coach-bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #182640;
+  overflow: hidden;
+}
+.coach-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #5b9bff;
+}
+.coach-select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid #3a4556;
+  border-radius: 8px;
+  background: #0b0e13;
+  color: #e9eef5;
+  padding: 8px 12px;
+  font-size: 16px;
+}
+.coach-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.coach-table th,
+.coach-table td {
+  padding: 8px 6px;
+  border-bottom: 1px solid #1c232d;
+  text-align: left;
+  vertical-align: top;
+}
+.coach-table th {
+  color: #a7b1c0;
+  font-weight: 500;
+  font-size: 14px;
+}
+.coach-page .academy-card {
+  border-color: #1c232d;
+  border-radius: 8px;
+  background: #10141b;
+}
+.coach-page .academy-button-primary,
+.coach-page .academy-button-secondary {
+  font-size: 1rem;
+}
+.coach-page .academy-button-primary {
+  background: #2f6fe0;
+  color: #ffffff;
+}
+.coach-page .academy-button-primary:hover:not(:disabled) {
+  background: #2a62c7;
+}
+.coach-page .academy-button-secondary {
+  border-color: #2d4b7d;
+  background: transparent;
+  color: #d6e6ff;
+}
+.coach-page .academy-button-secondary:hover:not(:disabled) {
+  border-color: #5b9bff;
+  background: #182640;
+}
+.coach-page .academy-input {
+  border-color: #3a4556;
+  background: #0b0e13;
+  color: #e9eef5;
+  font-size: 16px;
+}
+.coach-page .academy-input:focus {
+  border-color: #5b9bff;
+  box-shadow: 0 0 0 3px rgb(91 155 255 / 0.2);
+}

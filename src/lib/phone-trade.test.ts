@@ -55,12 +55,26 @@ test("the learner's waiting order takes the buttons' place, with its progress an
 });
 
 test("at the 10:00 stop neither button can be pressed, and a waiting order says what makes it fill", () => {
-  const view = ready(phoneTrade(input({ checkpoint: true }, { cursor: 60, positions: [{ code: "2330", shares: 1000, averageCost: 1465 }] })));
+  const view = ready(phoneTrade(input({ checkpoint: true }, { cursor: 60 })));
   assert.deepEqual([view.buy.enabled, view.buy.sub, view.sell.enabled, view.sell.sub], [false, "10:00 暫停", false, "10:00 暫停"]);
   const waiting = phoneTrade(input({ checkpoint: true, playing: false }, { cursor: 60, orders: [order({})] }));
   assert.equal(waiting.kind === "waiting" && waiting.hint, "10:00 已停，延伸觀察才會再成交");
   // Once extended (or at the end) the stop says nothing.
   assert.equal(ready(phoneTrade(input({ checkpoint: true, atEnd: true }, { cursor: 90 }))).buy.sub, "已收盤");
+});
+
+test("at the 10:00 stop with something held the bar points at 全部賣出 above (2026-11-29, class 12/1)", () => {
+  const held = [{ code: "3037", shares: 3000, averageCost: 120 }];
+  // Any stock held, not only the one on screen: the banner's 全部賣出 sells them all.
+  assert.deepEqual(phoneTrade(input({ checkpoint: true }, { cursor: 60, positions: held })), {
+    kind: "stopped",
+    text: "10:00 已停：可按上方「全部賣出」",
+    hint: "要再下單，先按「延伸觀察至 10:30」",
+  });
+  const waiting = phoneTrade(input({ checkpoint: true }, { cursor: 60, positions: held, orders: [order({})] }));
+  assert.equal(waiting.kind === "waiting" && waiting.hint, "10:00 已停：可按上方「全部賣出」");
+  // Extended past the stop, the buttons are back.
+  assert.equal(phoneTrade(input({ checkpoint: false }, { cursor: 60, positions: held })).kind, "ready");
 });
 
 test("a waiting order on a paused desk says to press 播放; while it plays, its progress shows", () => {
@@ -85,6 +99,17 @@ test("while the classroom's 自動出場 sell of the stock waits, neither button
   // Another stock's 自動出場 does not lock this one.
   const other = ready(phoneTrade(input({ code: "3037" }, { orders: [order({ id: "auto", side: "sell", auto: "stopLoss" })] })));
   assert.equal(other.buy.enabled, true);
+});
+
+test("while a 停利 limit waits for lots, 賣出 replaces it and 買進 waits (2026-11-29)", () => {
+  const view = ready(phoneTrade(input({ exit: { takeProfitTicks: 0, stopLossTicks: 10 }, previousClose: 1400 }, {
+    positions: [{ code: "2330", shares: 2000, averageCost: 1465 }],
+    orders: [order({ id: "auto", side: "sell", shares: 2000, auto: "takeProfit", limitPrice: 1470 })],
+  })));
+  assert.deepEqual([view.buy.enabled, view.buy.sub], [false, "停利等成交"]);
+  assert.deepEqual(view.sell, { enabled: true, label: "賣出", sub: "取代停利", lots: 2 });
+  assert.equal(view.note, "停利單限價 1470 等成交，按「賣出」改市價賣");
+  assert.equal(view.risk, undefined, "no buy, so no money line");
 });
 
 test("a buy the cash cannot pay for, its fee included, cannot be pressed and says so", () => {
@@ -137,6 +162,21 @@ test("a tap right after the bar changed under the finger is ignored, so a double
   assert.equal(tapAllowed(1_000, 1_000 + TAP_GUARD_MS - 1), false);
   assert.equal(tapAllowed(1_000, 1_000 + TAP_GUARD_MS), true);
   assert.ok(TAP_GUARD_MS >= 500, "longer than a double tap");
+});
+
+test("the bar says what the buy loses at its 停損 and makes at its 停利 before it is sent (2026-11-29, class 12/1)", () => {
+  const exit = { takeProfitTicks: 0, stopLossTicks: 10 };
+  // 5 張 at 1111 from 1100: over half the cash, so it is armed first; the money shows in both states.
+  for (const armed of [false, true]) {
+    const view = ready(phoneTrade(input({ lots: 5, reference: 1111, exit, previousClose: 1100, armed })));
+    assert.deepEqual(view.risk, { stopLoss: "停損 10 檔 ≈ -247,291", takeProfit: "停利 ≈ +2,120" });
+    assert.equal(view.buy.sub, armed ? "大額 56%" : "市價", "大額 % stays on the armed button");
+  }
+  // 自動出場 off, no price yet, or no buying now (the 10:00 stop, the end): nothing to say.
+  assert.equal("risk" in ready(phoneTrade(input({ previousClose: 1100 }))), false);
+  assert.equal("risk" in ready(phoneTrade(input({ exit, previousClose: 1100, reference: null }))), false);
+  assert.equal("risk" in ready(phoneTrade(input({ exit, previousClose: 1100, checkpoint: true }, { cursor: 60 }))), false);
+  assert.equal("risk" in ready(phoneTrade(input({ exit, previousClose: 1100, atEnd: true }, { cursor: 90 }))), false);
 });
 
 test("a send the classroom did not take says so on its button until the next one", () => {

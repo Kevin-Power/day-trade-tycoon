@@ -41,7 +41,8 @@ const scan = ({ controls, large, scope }) => {
   for (const el of document.body.querySelectorAll(scope ? `:is(${scope}) *` : "*")) {
     if (el.closest(".sr-only, [hidden]") || ["SCRIPT", "STYLE", "CANVAS"].includes(el.tagName) || !visible(el)) continue;
     if (![...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim())) continue;
-    if (parseFloat(getComputedStyle(el).fontSize) < 11) small.push(id(el));
+    // 2026-11-29 (class 12/1): text on the phone desk is 12px at least, elsewhere 11px.
+    if (parseFloat(getComputedStyle(el).fontSize) < (el.closest('.trading-desk[data-layout="phone"]') ? 12 : 11)) small.push(id(el));
     const rect = el.getBoundingClientRect();
     if (rect.right > innerWidth + 1 || rect.left < -1) offscreen.push(id(el));
   }
@@ -77,7 +78,7 @@ for (const item of cases) {
   const check = async (screen, scope = null) => {
     const report = await page.evaluate(scan, { controls: NEW_CONTROLS, large: item.senior ? LARGE_PRIMARY : null, scope });
     rows.push({ case: item.name, screen, ...report });
-    if (report.small.length) fail(`${screen}: ${report.small.length} texts below 11px (${report.small.slice(0, 3).join(" | ")})`);
+    if (report.small.length) fail(`${screen}: ${report.small.length} texts below the floor (12px on the phone desk, else 11px) (${report.small.slice(0, 3).join(" | ")})`);
     if (report.offscreen.length || report.overflowX > 0) fail(`${screen}: horizontal overflow (${report.offscreen.slice(0, 3).join(" | ")})`);
     // Phones and tablets are touch screens; the desktop desk bar keeps its compact 28px controls.
     if (item.width < 1200 && report.short.length) fail(`${screen}: controls below 44px (${report.short.slice(0, 4).join(" | ")})`);
@@ -252,7 +253,7 @@ for (const item of cases) {
 }
 await browser.close();
 writeFileSync(`${out}guest.json`, JSON.stringify(rows, null, 2));
-console.table(rows.map((row) => ({ case: row.case, screen: row.screen, "<11px": row.small.length, overflowX: row.overflowX, "<44": row.short.length, "<56": row.shortLarge.length })));
+console.table(rows.map((row) => ({ case: row.case, screen: row.screen, "small text": row.small.length, overflowX: row.overflowX, "<44": row.short.length, "<56": row.shortLarge.length })));
 if (failures.length) {
   console.log("FAILURES:\n" + failures.join("\n"));
   process.exitCode = 1;

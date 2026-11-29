@@ -1,13 +1,27 @@
 import { useSyncExternalStore } from "react";
 
 export type TerminalLayout = "phone" | "tablet" | "desktop" | "senior";
-type ViewportLayout = Exclude<TerminalLayout, "senior">;
+export type ViewportLayout = Exclude<TerminalLayout, "senior">;
 
-const TABLET_QUERY = "(min-width: 768px)";
-const DESKTOP_QUERY = "(min-width: 1200px)";
+export const TABLET_QUERY = "(min-width: 768px)";
+export const DESKTOP_QUERY = "(min-width: 1200px)";
+/**
+ * A phone held sideways (2026-11-29, class 12/1): 844×390 or 932×430 is wide enough for the tablet grid, which has no
+ * bottom tabs or trade bar and pushed the 江波圖 below the first screen. A short landscape touch screen is a phone.
+ * Tablets are taller than 500px either way (an iPad mini held sideways is 744px).
+ */
+export const PHONE_LANDSCAPE_QUERY = "(orientation: landscape) and (max-height: 500px) and (pointer: coarse)";
+const QUERIES = [PHONE_LANDSCAPE_QUERY, TABLET_QUERY, DESKTOP_QUERY];
+
+/** The layout for a viewport, from whether each media query matches. Pure, for tests. */
+export function viewportLayout(matches: (query: string) => boolean): ViewportLayout {
+  if (matches(PHONE_LANDSCAPE_QUERY)) return "phone";
+  if (matches(DESKTOP_QUERY)) return "desktop";
+  return matches(TABLET_QUERY) ? "tablet" : "phone";
+}
 
 function subscribe(listener: () => void) {
-  const queries = [window.matchMedia(TABLET_QUERY), window.matchMedia(DESKTOP_QUERY)];
+  const queries = QUERIES.map((query) => window.matchMedia(query));
   for (const query of queries) query.addEventListener("change", listener);
   return () => {
     for (const query of queries) query.removeEventListener("change", listener);
@@ -15,8 +29,7 @@ function subscribe(listener: () => void) {
 }
 
 function getSnapshot(): ViewportLayout {
-  if (window.matchMedia(DESKTOP_QUERY).matches) return "desktop";
-  return window.matchMedia(TABLET_QUERY).matches ? "tablet" : "phone";
+  return viewportLayout((query) => window.matchMedia(query).matches);
 }
 
 function getServerSnapshot(): ViewportLayout {

@@ -62,6 +62,9 @@ export function isAllowedGateOrigin(request: Request): boolean {
 }
 export function isProtectedGatePath(pathname: string): boolean {
   if (pathname === "/api/gate" || pathname === "/api/health" || pathname === "/api/auth/get-session") return false;
+  // 2026-11-29 (石大哥 講師平台): the teacher's pages are opened by the teacher-link cookie alone (it outlives the 8-hour
+  // entry). Every /api/coach handler checks that cookie, or the entry plus a teacher or owner account, itself.
+  if (pathname === "/api/coach" || pathname.startsWith("/api/coach/")) return false;
   return pathname === "/api" || pathname.startsWith("/api/") ||
     pathname.startsWith("/_serverFn/") || pathname === "/daytrade-tycoon-offline.zip";
 }

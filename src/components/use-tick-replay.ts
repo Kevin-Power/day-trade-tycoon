@@ -12,6 +12,7 @@ import {
 } from "@/lib/morning-live";
 import type { ReplayState } from "@/lib/market/real-replay";
 import { replayFrameMs } from "@/lib/replay-speed";
+import { noteReplayStep } from "@/lib/use-replay-perf";
 
 /**
  * How early an animation frame may come and still count as the next update: a frame's timestamp is when the frame
@@ -68,22 +69,25 @@ export function useTickReplay(
     // Due one frame after the last update, not after this effect: effects run after the paint, so counting from
     // here would add a display refresh to every step (a slow phone measured 51 ms instead of 33 at 3x).
     const due = current.progress.at + frameMs;
-    const step = () =>
+    // 2026-11-29 (class 12/1): each update is counted for the replay measurement, by a frame or by the timer below.
+    const step = (by: "frame" | "timer") => {
+      noteReplayStep(by);
       setTrack((latest) => ({
         ...latest,
         progress: document.hidden
           ? { ...latest.progress, fraction: 1 }
           : advanceReplay(latest.progress, performance.now(), intervalMs),
       }));
+    };
     let frame = 0;
     const onFrame = (now: number) => {
-      if (now >= due - FRAME_SLACK_MS) step();
+      if (now >= due - FRAME_SLACK_MS) step("frame");
       else frame = window.requestAnimationFrame(onFrame);
     };
     frame = window.requestAnimationFrame(onFrame);
     // Animation frames can be rare: a hidden tab gets none (its minute then ends at once, as it always has), and some
     // browsers slow them down (WebKit on the QA PC fired about three a second). A timer takes the step one frame late.
-    const late = window.setTimeout(step, Math.max(0, due - performance.now()) + frameMs);
+    const late = window.setTimeout(() => step("timer"), Math.max(0, due - performance.now()) + frameMs);
     return () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(late);

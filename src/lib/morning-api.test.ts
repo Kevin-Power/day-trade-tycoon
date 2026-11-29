@@ -10,6 +10,7 @@ import { readDisciplineInput } from "./discipline/records.server.ts";
 import { clearLessonCaches } from "./lessons/daily-lessons.server.ts";
 import type { MarketBarRow } from "./market-days.server.ts";
 import type { MorningBookCell, MorningReply, MorningResponse } from "./morning.ts";
+import type { TradeRow } from "./lessons/trades.ts";
 import { MORNING_LIMITS, MorningTraffic } from "./morning-traffic.server.ts";
 import { RETIRED_LESSONS } from "./morning-data.server.ts";
 import { loadMorningSession, mutateMorningSession, serveMorningRequest, type MorningDb } from "./morning-session.server.ts";
@@ -121,7 +122,8 @@ test("guest responses never contain radar data", () => withMarket(async (dir) =>
     };
     const first = served(await get("guest"));
     clean("guest GET", first);
-    assert.deepEqual(first.picker!.defaults, ["1101", "2002", "2317", "2330", "2454", "2603"]);
+    // The 主角股 first (2026-11-29; no 過前高 in this fixture, so the most traded), the rest by code.
+    assert.deepEqual(first.picker!.defaults, ["2330", "1101", "2002", "2317", "2454", "2603"]);
     assert.deepEqual(first.picker!.note, { title: "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下", detail: null });
     assert.deepEqual(first.catalog.symbols.map((symbol) => symbol.code), first.picker!.defaults);
     assert.deepEqual(first.catalog.note, first.picker!.note);
@@ -620,5 +622,75 @@ test("a run whose day's data changed can still be finished or abandoned, and a b
     const free = served(await get("bob"));
     assert.deepEqual([free.state, free.blockedRun, free.picker!.date], [null, undefined, "2026-10-28"]);
     assert.equal(free.records![0].abandoned, true);
+  });
+}));
+
+test("a sell that replaces a waiting 停利 limit goes through the API once; a retry gets the same run (2026-11-29)", () => withMarket(async (dir) => {
+  // 2317 trades 5 lots at 200 every minute but 09:03:01, 1 lot at 202. Bought 2 at 200 (fee 342), 停利 最低獲利檔 201
+  // fires there and waits for its second lot.
+  const trades: TradeRow[] = Array.from({ length: 90 }, (_, cell) => {
+    const price = cell === 3 ? 202 : 200;
+    return [cell * 60_000 + 1_000, price, cell === 3 ? 1 : 5, price - 0.5, price];
+  });
+  await writeDay(dir, "2026-10-28", [...SIX_ALL_MORNING.filter((stock) => stock.code !== "2317"), { code: "2317", referencePrice: 200, tradeValue: 8_000_000, trades }]);
+  await withClassroom(async (classroom) => {
+    const { post } = api(classroom, dir);
+    const start = { action: "start", requestId: randomUUID(), plan: { ...plan("2317"), exit: { takeProfitTicks: 0, stopLossTicks: 10 } }, codes: ["2317"] };
+    let run = served(await post("alice", start, 0)).state!;
+    run = served(await post("alice", advanceOf(run), 1_000)).state!;
+    run = served(await post("alice", {
+      action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "buy", lots: 2,
+    }, 1_100)).state!;
+    let now = 2_000;
+    while (run.cursor < 4) {
+      run = served(await post("alice", advanceOf(run), now)).state!;
+      now += 1_000;
+    }
+    const waiting = run.orders.at(-1)!;
+    assert.deepEqual([waiting.auto, waiting.status, waiting.limitPrice], ["takeProfit", "pending", 201]);
+    const sell = { action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "sell", lots: 2 };
+    const replaced = served(await post("alice", sell, now)).state!;
+    assert.deepEqual([replaced.orders[1].status, replaced.orders[1].reason], ["cancelled", "改用自己的賣單"]);
+    assert.deepEqual([replaced.orders[2].id, replaced.orders[2].status, replaced.orders[2].auto], [sell.requestId, "pending", undefined]);
+    assert.equal(replaced.positions[0].exit?.takeProfit, null);
+    // The same request again: the same run, no second sell.
+    const again = served(await post("alice", sell, now + 100)).state!;
+    assert.deepEqual([again.revision, again.orders.length], [replaced.revision, replaced.orders.length]);
+  });
+}));
+
+test("全部賣出 goes through the API once: refused before 10:00, done at the stop, and a retry gets the same run (2026-11-29)", () => withMarket(async (dir) => {
+  await writeDay(dir, "2026-10-28", SIX_ALL_MORNING);
+  await withClassroom(async (classroom) => {
+    const { post } = api(classroom, dir);
+    const sellAllOf = (state: { id: string; revision: number }, requestId = randomUUID()) =>
+      ({ action: "sellAll", requestId, id: state.id, expectedRevision: state.revision });
+    let run = served(await post("alice", startOf(["2317"]), 0)).state!;
+    run = served(await post("alice", advanceOf(run), 1_000)).state!;
+    run = served(await post("alice", {
+      action: "order", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, code: "2317", side: "buy", lots: 2,
+    }, 1_100)).state!;
+    let now = 2_000;
+    run = served(await post("alice", advanceOf(run), now)).state!;
+    assert.equal(run.positions[0].shares, 2000);
+    await assert.rejects(post("alice", sellAllOf(run), now + 100), { status: 409, message: "只有在 10:00 暫停或 10:30 結束時可以全部賣出" });
+    while (run.cursor < 60) {
+      now += 1_000;
+      run = served(await post("alice", advanceOf(run), now)).state!;
+    }
+    const request = sellAllOf(run);
+    const reply = served(await post("alice", request, now + 100));
+    const sold = reply.state!;
+    assert.deepEqual(sold.positions, []);
+    assert.equal(sold.cursor, 60);
+    assert.deepEqual(sold.bars, {}, "a step's reply carries no bars");
+    const sale = sold.orders.at(-1)!;
+    assert.deepEqual([sale.sellAll, sale.status, sale.side, sale.shares], [true, "filled", "sell", 2000]);
+    assert.equal(sold.equity, sold.cash);
+    // The same request again: the same run, nothing sold twice.
+    const again = served(await post("alice", request, now + 200)).state!;
+    assert.deepEqual([again.revision, again.cash, again.orders.length], [sold.revision, sold.cash, sold.orders.length]);
+    // The same request id with other content is refused.
+    await assert.rejects(post("alice", { ...request, expectedRevision: sold.revision }, now + 300), { status: 409 });
   });
 }));

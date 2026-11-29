@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as CoachRouteImport } from './routes/coach'
 import { Route as DailyRouteImport } from './routes/daily'
 import { Route as LicenseRouteImport } from './routes/license'
 import { Route as LoginRouteImport } from './routes/login'
@@ -20,6 +21,7 @@ import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeacherRouteImport } from './routes/teacher'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiClientErrorRouteImport } from './routes/api/client-error'
+import { Route as ApiClientPerfRouteImport } from './routes/api/client-perf'
 import { Route as ApiCourseInquiriesRouteImport } from './routes/api/course-inquiries'
 import { Route as ApiDailyRouteImport } from './routes/api/daily'
 import { Route as ApiDisciplineRouteImport } from './routes/api/discipline'
@@ -27,17 +29,24 @@ import { Route as ApiGateRouteImport } from './routes/api/gate'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMorningRouteImport } from './routes/api/morning'
 import { Route as ApiTapeRouteImport } from './routes/api/tape'
+import { Route as CoachPassRouteImport } from './routes/coach_.$pass'
 import { Route as JoinPassRouteImport } from './routes/join.$pass'
 import { Route as TeacherReviewIdRouteImport } from './routes/teacher-review.$id'
 import { Route as ApiAdminSetupRouteImport } from './routes/api/admin/setup'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiBrokerOrderRouteImport } from './routes/api/broker/order'
 import { Route as ApiBrokerQuotesRouteImport } from './routes/api/broker/quotes'
+import { Route as ApiCoachSplatRouteImport } from './routes/api/coach/$'
 import { Route as SessionIdReviewRouteImport } from './routes/session.$id.review'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CoachRoute = CoachRouteImport.update({
+  id: '/coach',
+  path: '/coach',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DailyRoute = DailyRouteImport.update({
@@ -90,6 +99,11 @@ const ApiClientErrorRoute = ApiClientErrorRouteImport.update({
   path: '/api/client-error',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiClientPerfRoute = ApiClientPerfRouteImport.update({
+  id: '/api/client-perf',
+  path: '/api/client-perf',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiCourseInquiriesRoute = ApiCourseInquiriesRouteImport.update({
   id: '/api/course-inquiries',
   path: '/api/course-inquiries',
@@ -125,6 +139,11 @@ const ApiTapeRoute = ApiTapeRouteImport.update({
   path: '/api/tape',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CoachPassRoute = CoachPassRouteImport.update({
+  id: '/coach_/$pass',
+  path: '/coach/$pass',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const JoinPassRoute = JoinPassRouteImport.update({
   id: '/join/$pass',
   path: '/join/$pass',
@@ -155,6 +174,11 @@ const ApiBrokerQuotesRoute = ApiBrokerQuotesRouteImport.update({
   path: '/api/broker/quotes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCoachSplatRoute = ApiCoachSplatRouteImport.update({
+  id: '/api/coach/$',
+  path: '/api/coach/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SessionIdReviewRoute = SessionIdReviewRouteImport.update({
   id: '/session/$id/review',
   path: '/session/$id/review',
@@ -163,6 +187,7 @@ const SessionIdReviewRoute = SessionIdReviewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/coach': typeof CoachRoute
   '/daily': typeof DailyRoute
   '/license': typeof LicenseRoute
   '/login': typeof LoginRoute
@@ -173,6 +198,7 @@ export interface FileRoutesByFullPath {
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
+  '/api/client-perf': typeof ApiClientPerfRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -180,16 +206,19 @@ export interface FileRoutesByFullPath {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/broker/order': typeof ApiBrokerOrderRoute
   '/api/broker/quotes': typeof ApiBrokerQuotesRoute
+  '/api/coach/$': typeof ApiCoachSplatRoute
   '/session/$id/review': typeof SessionIdReviewRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/coach': typeof CoachRoute
   '/daily': typeof DailyRoute
   '/license': typeof LicenseRoute
   '/login': typeof LoginRoute
@@ -200,6 +229,7 @@ export interface FileRoutesByTo {
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
+  '/api/client-perf': typeof ApiClientPerfRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -207,17 +237,20 @@ export interface FileRoutesByTo {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/broker/order': typeof ApiBrokerOrderRoute
   '/api/broker/quotes': typeof ApiBrokerQuotesRoute
+  '/api/coach/$': typeof ApiCoachSplatRoute
   '/session/$id/review': typeof SessionIdReviewRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/coach': typeof CoachRoute
   '/daily': typeof DailyRoute
   '/license': typeof LicenseRoute
   '/login': typeof LoginRoute
@@ -228,6 +261,7 @@ export interface FileRoutesById {
   '/teacher': typeof TeacherRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
+  '/api/client-perf': typeof ApiClientPerfRoute
   '/api/course-inquiries': typeof ApiCourseInquiriesRoute
   '/api/daily': typeof ApiDailyRoute
   '/api/discipline': typeof ApiDisciplineRoute
@@ -235,18 +269,21 @@ export interface FileRoutesById {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/coach_/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
   '/api/admin/setup': typeof ApiAdminSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/broker/order': typeof ApiBrokerOrderRoute
   '/api/broker/quotes': typeof ApiBrokerQuotesRoute
+  '/api/coach/$': typeof ApiCoachSplatRoute
   '/session/$id/review': typeof SessionIdReviewRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/coach'
     | '/daily'
     | '/license'
     | '/login'
@@ -257,6 +294,7 @@ export interface FileRouteTypes {
     | '/teacher'
     | '/try'
     | '/api/client-error'
+    | '/api/client-perf'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -264,16 +302,19 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
     | '/api/broker/order'
     | '/api/broker/quotes'
+    | '/api/coach/$'
     | '/session/$id/review'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/coach'
     | '/daily'
     | '/license'
     | '/login'
@@ -284,6 +325,7 @@ export interface FileRouteTypes {
     | '/teacher'
     | '/try'
     | '/api/client-error'
+    | '/api/client-perf'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -291,16 +333,19 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
     | '/api/broker/order'
     | '/api/broker/quotes'
+    | '/api/coach/$'
     | '/session/$id/review'
   id:
     | '__root__'
     | '/'
+    | '/coach'
     | '/daily'
     | '/license'
     | '/login'
@@ -311,6 +356,7 @@ export interface FileRouteTypes {
     | '/teacher'
     | '/try'
     | '/api/client-error'
+    | '/api/client-perf'
     | '/api/course-inquiries'
     | '/api/daily'
     | '/api/discipline'
@@ -318,17 +364,20 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/coach_/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
     | '/api/admin/setup'
     | '/api/auth/$'
     | '/api/broker/order'
     | '/api/broker/quotes'
+    | '/api/coach/$'
     | '/session/$id/review'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  CoachRoute: typeof CoachRoute
   DailyRoute: typeof DailyRoute
   LicenseRoute: typeof LicenseRoute
   LoginRoute: typeof LoginRoute
@@ -339,6 +388,7 @@ export interface RootRouteChildren {
   TeacherRoute: typeof TeacherRoute
   TryRoute: typeof TryRoute
   ApiClientErrorRoute: typeof ApiClientErrorRoute
+  ApiClientPerfRoute: typeof ApiClientPerfRoute
   ApiCourseInquiriesRoute: typeof ApiCourseInquiriesRoute
   ApiDailyRoute: typeof ApiDailyRoute
   ApiDisciplineRoute: typeof ApiDisciplineRoute
@@ -346,12 +396,14 @@ export interface RootRouteChildren {
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMorningRoute: typeof ApiMorningRoute
   ApiTapeRoute: typeof ApiTapeRoute
+  CoachPassRoute: typeof CoachPassRoute
   JoinPassRoute: typeof JoinPassRoute
   TeacherReviewIdRoute: typeof TeacherReviewIdRoute
   ApiAdminSetupRoute: typeof ApiAdminSetupRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiBrokerOrderRoute: typeof ApiBrokerOrderRoute
   ApiBrokerQuotesRoute: typeof ApiBrokerQuotesRoute
+  ApiCoachSplatRoute: typeof ApiCoachSplatRoute
   SessionIdReviewRoute: typeof SessionIdReviewRoute
 }
 
@@ -362,6 +414,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/coach': {
+      id: '/coach'
+      path: '/coach'
+      fullPath: '/coach'
+      preLoaderRoute: typeof CoachRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/daily': {
@@ -434,6 +493,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiClientErrorRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/client-perf': {
+      id: '/api/client-perf'
+      path: '/api/client-perf'
+      fullPath: '/api/client-perf'
+      preLoaderRoute: typeof ApiClientPerfRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/course-inquiries': {
       id: '/api/course-inquiries'
       path: '/api/course-inquiries'
@@ -483,6 +549,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTapeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/coach_/$pass': {
+      id: '/coach_/$pass'
+      path: '/coach/$pass'
+      fullPath: '/coach/$pass'
+      preLoaderRoute: typeof CoachPassRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/join/$pass': {
       id: '/join/$pass'
       path: '/join/$pass'
@@ -525,6 +598,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiBrokerQuotesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/coach/$': {
+      id: '/api/coach/$'
+      path: '/api/coach/$'
+      fullPath: '/api/coach/$'
+      preLoaderRoute: typeof ApiCoachSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/session/$id/review': {
       id: '/session/$id/review'
       path: '/session/$id/review'
@@ -537,6 +617,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CoachRoute: CoachRoute,
   DailyRoute: DailyRoute,
   LicenseRoute: LicenseRoute,
   LoginRoute: LoginRoute,
@@ -547,6 +628,7 @@ const rootRouteChildren: RootRouteChildren = {
   TeacherRoute: TeacherRoute,
   TryRoute: TryRoute,
   ApiClientErrorRoute: ApiClientErrorRoute,
+  ApiClientPerfRoute: ApiClientPerfRoute,
   ApiCourseInquiriesRoute: ApiCourseInquiriesRoute,
   ApiDailyRoute: ApiDailyRoute,
   ApiDisciplineRoute: ApiDisciplineRoute,
@@ -554,12 +636,14 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHealthRoute: ApiHealthRoute,
   ApiMorningRoute: ApiMorningRoute,
   ApiTapeRoute: ApiTapeRoute,
+  CoachPassRoute: CoachPassRoute,
   JoinPassRoute: JoinPassRoute,
   TeacherReviewIdRoute: TeacherReviewIdRoute,
   ApiAdminSetupRoute: ApiAdminSetupRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiBrokerOrderRoute: ApiBrokerOrderRoute,
   ApiBrokerQuotesRoute: ApiBrokerQuotesRoute,
+  ApiCoachSplatRoute: ApiCoachSplatRoute,
   SessionIdReviewRoute: SessionIdReviewRoute,
 }
 export const routeTree = rootRouteImport

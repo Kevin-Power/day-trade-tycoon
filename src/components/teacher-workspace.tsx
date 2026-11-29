@@ -17,6 +17,7 @@ import { CourseInquiryInbox } from "@/components/course-inquiry-inbox";
 import { MarketDataCard } from "@/components/market-data-card";
 import { DailyTeacherCard } from "@/components/daily-teacher-card";
 import { MorningClassCard } from "@/components/morning-class-card";
+import { TeacherClassTools } from "@/components/class-lesson-card";
 import { LESSONS } from "@/lib/game/curriculum";
 import { courseStepFor } from "@/lib/game/learning-path";
 import { csvCell } from "@/lib/classroom-policy";
@@ -118,6 +119,8 @@ export function TeacherWorkspaceView({
           </div>
         </div>
 
+        {/* 2026-11-29 (class 12/1): the class-day tools first (上課行情; more class-day cards mount inside). */}
+        <TeacherClassTools />
         <MarketDataCard />
         <DailyTeacherCard />
         <MorningClassCard />

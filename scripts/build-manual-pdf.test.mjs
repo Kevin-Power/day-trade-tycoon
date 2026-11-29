@@ -137,7 +137,10 @@ test("both manuals tell the 觸價單 a buy fill sends and the phone's 五檔 be
       "停損 10 檔",
       "多加幾檔",
       "約幾 %",
-      "市價賣出這檔全部庫存",
+      // 2026-11-29 (class 12/1): 停利 sells with a limit at its own price (it never loses); 停損 still sells at market.
+      "停利價限價賣出",
+      "市價賣出",
+      "全部賣出",
       "另一張自動取消",
       "停利觸價",
       "停損觸價",
@@ -150,6 +153,8 @@ test("both manuals tell the 觸價單 a buy fill sends and the phone's 五檔 be
       assert.ok(text.includes(term), `${name}: ${term}`);
     // Before the 11/04 trade bar, 行情's 買進／賣出 jumped to 下單; before 11/02 the plan's 停止條件 was only words.
     assert.doesNotMatch(text, /直接到下單|不是自動停損/, name);
+    // Until 2026-11-29 both 觸價單 sold at market, so a multi-lot 停利 could fill below its price and lose.
+    assert.doesNotMatch(text, /碰到其中一張，就用市價賣出/, name);
     // Until 2026-11-08 the default 停利 was +1.5%; 石大哥 asked for 「最低的tick(可cover手續費和證交稅)」.
     assert.doesNotMatch(text, /預設開啟（停利 \+1\.5%|預設 \+1\.5%/, name);
     // Until 2026-11-09 停損 was −2% and both could be percentages; the owner: 停利 標準tick + 幾個tick, 停損 in ticks.

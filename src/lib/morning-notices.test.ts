@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { MorningState } from "./morning.ts";
-import { holdingText, orderNotices, sellResults, signedMoney, type OrderNoticeView } from "./morning-notices.ts";
-import { EXIT_CANCEL } from "./morning-exit.ts";
+import { holdingText, orderNotices, sellKinds, sellResults, signedMoney, type OrderNoticeView } from "./morning-notices.ts";
+import { EXIT_CANCEL, EXIT_REPLACED_CANCEL, SELL_ALL_CANCEL, STOP_SWITCH_CANCEL } from "./morning-exit.ts";
 
 type Fill = MorningState["fills"][number];
 type Order = MorningState["orders"][number];
@@ -114,6 +114,70 @@ test("the classroom's 自動出場 sell is said as 停利出場 or 停損出場;
     orders: [order("Y", "filled", { auto: "takeProfit", triggerPrice: 1815, price: 1815 })],
   });
   assert.equal(orderNotices(view({ fills: BUYS }), up, NAMES)[0].label, "停利出場");
+});
+
+test("a 停利 sell that lost money all the same is never called 停利: 觸價出場 (2026-11-29, the 11/24 台達電 run)", () => {
+  // 台達電 5 張 at 1111 on average, 停利 trigger 1115, the old market sell filled at 1113: 「停利出場 … 這筆 -7,856」.
+  const buys = [fill("A", "buy", 5000, 1111, 4749, 0, "2308")];
+  const sold = fill("X", "sell", 5000, 1113, 4758, 8348, "2308");
+  const after = view({
+    fills: [...buys, sold],
+    orders: [{ ...order("X", "filled", { auto: "takeProfit", triggerPrice: 1115, price: 1113 }), code: "2308", shares: 5000 }],
+  });
+  const [notice] = orderNotices(view({ fills: buys }), after, { "2308": "台達電" });
+  assert.equal(notice.label, "觸價出場");
+  assert.equal(notice.result?.tone, "down");
+  assert.deepEqual([...sellKinds(after)], [["X", "trigger"]]);
+});
+
+test("全部賣出 is said as such with what it made; several stocks are one notice with the total (2026-11-29)", () => {
+  const before = view({
+    fills: [...BUYS, fill("T", "buy", 1000, 100, 20, 0, "2330")],
+    orders: [order("W", "pending", { side: "buy", code: "2330", limitPrice: 99 })],
+  });
+  const one = view({
+    ...before,
+    fills: [...before.fills, fill("S1", "sell", 2000, 1810, 3095, 5430)],
+    orders: [order("W", "cancelled", { side: "buy", code: "2330", limitPrice: 99, reason: SELL_ALL_CANCEL }), order("S1", "filled", { sellAll: true })],
+  });
+  // The waiting buy it cancelled is the learner's own doing: not said as 未成交.
+  assert.deepEqual(orderNotices(before, one, NAMES), [
+    { id: "S1", label: "全部賣出", text: "賣出 嘉澤 2 張 @ 1810", result: { text: "這筆 +38,422", tone: "up" } },
+  ]);
+  const both = view({
+    ...one,
+    fills: [...one.fills, fill("S2", "sell", 1000, 99, 20, 149, "2330")],
+    orders: [...one.orders, { ...order("S2", "filled", { sellAll: true }), code: "2330", shares: 1000 }],
+  });
+  assert.deepEqual(orderNotices(before, both, NAMES), [
+    // +38,422 and 99,000 − 100,000 − 20 − 149 − 20 = −1,189.
+    { id: "S1", label: "全部賣出", text: "賣出 2 檔共 3 張", result: { text: "合計 +37,233", tone: "up" } },
+  ]);
+  assert.deepEqual([...sellKinds(both)], [["S1", "sellAll"], ["S2", "sellAll"]]);
+});
+
+test("a 停利 limit that gave way to the 停損's market sell is not said as 未成交; the 停損's fill is", () => {
+  const before = view({ fills: BUYS, orders: [order("T", "pending", { auto: "takeProfit", limitPrice: 1815, triggerPrice: 1815 })] });
+  const after = view({
+    fills: [...BUYS, fill("S", "sell", 2000, 1760, 3009, 5280)],
+    orders: [
+      order("T", "cancelled", { auto: "takeProfit", limitPrice: 1815, triggerPrice: 1815, reason: STOP_SWITCH_CANCEL }),
+      order("S", "filled", { auto: "stopLoss", triggerPrice: 1765, price: 1760 }),
+    ],
+  });
+  assert.deepEqual(
+    orderNotices(before, after, NAMES).map((notice) => notice.label),
+    ["停損出場"],
+  );
+  // Replaced by the learner's own sell: the learner's doing, not said as 未成交 either.
+  const replaced = view({
+    fills: BUYS,
+    orders: [
+      order("T", "cancelled", { auto: "takeProfit", limitPrice: 1815, triggerPrice: 1815, reason: EXIT_REPLACED_CANCEL }),
+      order("O", "pending"),
+    ],
+  });
+  assert.deepEqual(orderNotices(before, replaced, NAMES), []);
 });
 
 test("a buy whose fill set 觸價單 says so under it: 已送出觸價單：停利／停損 (2026-11-06, 石大哥)", () => {

@@ -1,23 +1,62 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, LoaderCircle } from "@/lib/icons";
 import { AuthPasswordInput, ClassroomAuthLayout } from "@/components/classroom-auth-layout";
 import { CONSENT, DISCLAIMER } from "@/lib/provenance";
-import { CLASS_PASS_NOTE } from "@/lib/gate/class-pass-copy";
+import {
+  CLASS_PASS_CHECKING,
+  CLASS_PASS_CLOSED_TITLE,
+  CLASS_PASS_INVALID_TITLE,
+  CLASS_PASS_NEXT,
+  CLASS_PASS_NOTE,
+  CLASS_PASS_USE_CODE,
+  classPassClosedLine,
+  type ClassPassStatus,
+} from "@/lib/gate/class-pass-copy";
 
 type Props = {
   onOpen: () => void;
   submit: (password: string) => Promise<{ ok: boolean; reason?: string }>;
   /** Opened from the teacher's class link (/join/…): no code to type, only the agreement; submit sends the pass. */
   classPass?: boolean;
+  /**
+   * The class link looked at before the form (2026-11-29): a closed or wrong link says so at once, with one way on.
+   * Null from it (could not tell) shows the form, whose submit then answers as before. Keep it stable (useCallback).
+   */
+  checkPass?: () => Promise<ClassPassStatus | null>;
 };
 
-export function GateScreen({ onOpen, submit, classPass = false }: Props) {
+export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Props) {
   const [password, setPassword] = useState("");
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  const checking = classPass && !!checkPass;
+  const [passStatus, setPassStatus] = useState<ClassPassStatus | null | "checking">(checking ? "checking" : null);
+  useEffect(() => {
+    if (!checking || !checkPass) return;
+    let active = true;
+    void checkPass().then(
+      (status) => active && setPassStatus(status),
+      () => active && setPassStatus(null),
+    );
+    return () => {
+      active = false;
+    };
+  }, [checking, checkPass]);
+
+  if (passStatus === "checking")
+    return (
+      <ClassroomAuthLayout>
+        <p role="status" className="flex items-center gap-2 text-base text-muted">
+          <LoaderCircle className="animate-spin" aria-hidden="true" />
+          {CLASS_PASS_CHECKING}
+        </p>
+      </ClassroomAuthLayout>
+    );
+  if (passStatus && passStatus.status !== "open") return <ClassPassClosed status={passStatus} />;
+  const passLabel = passStatus?.status === "open" ? passStatus.label : "";
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -46,9 +85,10 @@ export function GateScreen({ onOpen, submit, classPass = false }: Props) {
           重播真實交易日 09:00–10:30 的行情，用 1,000 萬模擬資金練習當沖。委託不會送到券商。
         </p>
         {classPass ? (
-          <p className="mt-3 rounded-lg border border-border bg-bg/50 p-3 text-base leading-7 text-fg">
-            {CLASS_PASS_NOTE}
-          </p>
+          <div className="mt-3 rounded-lg border border-border bg-bg/50 p-3 text-base leading-7 text-fg">
+            {passLabel ? <p className="font-semibold">{passLabel}</p> : null}
+            <p>{CLASS_PASS_NOTE}</p>
+          </div>
         ) : null}
       </div>
 
@@ -133,6 +173,28 @@ export function GateScreen({ onOpen, submit, classPass = false }: Props) {
           </Link>
         </div>
       )}
+    </ClassroomAuthLayout>
+  );
+}
+
+/**
+ * A class link that is closed (a QR from an earlier week) or not a class link: said at once, with one way on, the
+ * entry code (2026-11-29). No agreement box and no submit: there is nothing to enter with.
+ */
+function ClassPassClosed({ status }: { status: Exclude<ClassPassStatus, { status: "open" }> }) {
+  return (
+    <ClassroomAuthLayout>
+      <h1 className="text-2xl font-semibold tracking-tight text-fg">
+        {status.status === "expired" ? CLASS_PASS_CLOSED_TITLE : CLASS_PASS_INVALID_TITLE}
+      </h1>
+      {status.status === "expired" ? (
+        <p className="mt-3 text-base leading-7 text-fg">{classPassClosedLine(status.label, status.closedAt)}</p>
+      ) : null}
+      <p className="mt-2 text-base leading-7 text-muted">{CLASS_PASS_NEXT}</p>
+      <a href="/" className="academy-button-primary mt-6 !min-h-12 w-full !text-base">
+        {CLASS_PASS_USE_CODE}
+        <ArrowRight aria-hidden="true" />
+      </a>
     </ClassroomAuthLayout>
   );
 }
