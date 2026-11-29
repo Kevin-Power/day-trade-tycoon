@@ -162,8 +162,8 @@ test("全班成績: bands, exits, the 主角股 share and the top 10 with shared
   assert.deepEqual([scores.up, scores.flat, scores.down], [3, 1, 3]);
   assert.deepEqual(
     scores.bands.map((band) => band.count),
-    [1, 1, 1, 1, 2, 1],
-    "−5 萬以下, −5～−1 萬, −1 萬～0, 0～1 萬 (打平 here), 1～5 萬, 5 萬以上",
+    [1, 1, 0, 1, 1, 0, 2, 1],
+    "−5 萬以下, −5～−1 萬, −1 萬～−3 千, −3 千～0, 0～3 千 (打平 here), 3 千～1 萬, 1～5 萬, 5 萬以上",
   );
   assert.equal(scores.bands.reduce((sum, band) => sum + band.count, 0), scores.people);
   // One per sell order that filled (b's two fills of one order count once); g2's abandoned round not at all.

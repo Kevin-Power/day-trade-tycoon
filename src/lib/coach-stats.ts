@@ -174,12 +174,17 @@ export function liveCounts(runs: readonly CoachRun[], today: string, now: number
 
 // ── 全班成績 ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** The result bands, lowest first; 0 (打平) sits in 「0～1 萬」. */
+/**
+ * The result bands, lowest first; 0 (打平, also no trade) sits in 「0～3 千」. Most rounds of a class land within a
+ * few thousand either way (one 張 of a 50–200 元 stock), so the bands split finer near zero.
+ */
 export const PNL_BANDS: readonly { label: string; test: (pnl: number) => boolean }[] = [
   { label: "−5 萬以下", test: (pnl) => pnl <= -50_000 },
   { label: "−5 萬～−1 萬", test: (pnl) => pnl > -50_000 && pnl <= -10_000 },
-  { label: "−1 萬～0", test: (pnl) => pnl > -10_000 && pnl < 0 },
-  { label: "0～1 萬", test: (pnl) => pnl >= 0 && pnl < 10_000 },
+  { label: "−1 萬～−3 千", test: (pnl) => pnl > -10_000 && pnl <= -3_000 },
+  { label: "−3 千～0", test: (pnl) => pnl > -3_000 && pnl < 0 },
+  { label: "0～3 千", test: (pnl) => pnl >= 0 && pnl < 3_000 },
+  { label: "3 千～1 萬", test: (pnl) => pnl >= 3_000 && pnl < 10_000 },
   { label: "1 萬～5 萬", test: (pnl) => pnl >= 10_000 && pnl < 50_000 },
   { label: "5 萬以上", test: (pnl) => pnl >= 50_000 },
 ];
