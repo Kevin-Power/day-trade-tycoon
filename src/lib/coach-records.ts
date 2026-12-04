@@ -364,12 +364,18 @@ export function studentNotes(student: Omit<CoachStudent, "notes" | "message">): 
     const earlier = traded.slice(1).filter((day) => day.stop !== null);
     const riskiest = earlier.reduce<CoachStudentDay | null>((top, day) => (!top || Math.abs(day.stop ?? 0) > Math.abs(top.stop ?? 0) ? day : top), null);
     const now = Math.abs(latest.stop ?? 0);
-    if (latest.stop !== null && riskiest?.stop != null && now <= Math.abs(riskiest.stop) * 0.7)
+    const down = latest.stop !== null && riskiest?.stop != null && now <= Math.abs(riskiest.stop) * 0.7;
+    // Coming down from their riskiest day wins over a jump from the day before.
+    const grew = !down && latest.stop !== null && before?.stop != null && now >= Math.abs(before.stop) * 1.5 && latest.level !== "ok";
+    if (down && riskiest?.stop != null)
       notes.push({
         tone: "good",
         text: `停損一次會賠的錢，從 ${shortDate(riskiest.date)} 的 ${moneyWords(riskiest.stop)} 降到 ${when} 的 ${moneyWords(now)}`,
       });
-    else if (latest.stop !== null && before?.stop != null && now >= Math.abs(before.stop) * 1.5 && latest.level !== "ok")
+    // A 很大 or 偏大 day says the jump in its own sentence (one number, said once); otherwise it stands alone.
+    const sized = latest.stop !== null && (latest.level === "high" || (latest.level === "watch" && (latest.stopPct ?? 0) >= RISK_WATCH_PCT));
+    const was = grew && before?.stop != null ? `，${shortDate(before.date)} 是 ${moneyWords(before.stop)}` : "";
+    if (grew && !sized && before?.stop != null)
       notes.push({
         tone: "watch",
         text: `停損一次會賠的錢，從 ${shortDate(before.date)} 的 ${moneyWords(before.stop)} 變成 ${when} 的 ${moneyWords(now)}，部位變大了`,
@@ -379,13 +385,13 @@ export function studentNotes(student: Omit<CoachStudent, "notes" | "message">): 
         tone: "watch",
         text:
           `${when} 最多同時抱 ${lotsText(latest.peak.lots)} ${stockText(latest.peak)}，停損一次約賠 ${moneyWords(latest.stop)}` +
-          `（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%）` +
+          `（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%${was}）` +
           (latest.cover ? `，要停利約 ${latest.cover} 次才補得回來` : ""),
       });
-    else if (latest.stop !== null && latest.level === "watch" && (latest.stopPct ?? 0) >= RISK_WATCH_PCT)
+    else if (sized && latest.stop !== null)
       notes.push({
         tone: "watch",
-        text: `${when} 停損一次約賠 ${moneyWords(latest.stop)}（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%），張數可以再少一點`,
+        text: `${when} 停損一次約賠 ${moneyWords(latest.stop)}（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%${was}），張數可以再少一點`,
       });
     else if (latest.stop !== null && latest.level === "ok")
       notes.push({

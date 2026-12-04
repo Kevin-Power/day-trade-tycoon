@@ -284,6 +284,35 @@ test("a big 停損 on the latest day is spelled out with the stock, the share of
   assert.ok(texts.includes("12/1 最大一筆虧損 12.6 萬元"), texts.join("\n"));
 });
 
+test("a jump to a big position is one sentence, with the day before in it", () => {
+  const { students } = attendance(
+    [smallWin("a", "2026-11-24", { name: "騏", focusCode: "2330", fills: [fill("b1", "2330", "buy", 1, 1000), fill("s1", "2330", "sell", 1, 1010)] }), bigLoss("a", "2026-12-01", { name: "騏" })],
+    [
+      { date: "2026-11-24", people: 54 },
+      { date: "2026-12-01", people: 28 },
+    ],
+    "2026-12-04",
+    NOW,
+    undefined,
+    reference,
+  );
+  const texts = students[0].notes.map((note) => note.text);
+  assert.ok(!texts.some((text) => text.includes("部位變大了")), texts.join("\n"));
+  assert.ok(texts.some((text) => /停損一次約賠 12\.6 萬元（本金的 1\.3%，11\/24 是 [\d,.]+ (萬元|元)）/.test(text)), texts.join("\n"));
+
+  // 偏大 the same way: 1 張 on a practice day, then 3 張 of a 1000 元 stock.
+  const watch = attendance(
+    [smallWin("b", "2026-11-30", { name: "Brian" }), run("b", "2026-12-01", { name: "Brian", fills: [fill("b1", "2330", "buy", 3, 1000), fill("s1", "2330", "sell", 3, 1001)] })],
+    [{ date: "2026-12-01", people: 28 }],
+    "2026-12-04",
+    NOW,
+    undefined,
+    reference,
+  ).students[0].notes.map((note) => note.text);
+  assert.ok(!watch.some((text) => text.includes("部位變大了")), watch.join("\n"));
+  assert.ok(watch.some((text) => /^12\/1 停損一次約賠 [\d.]+ 萬元（本金的 0\.\d%，11\/30 是 [\d,]+ 元），張數可以再少一點$/.test(text)), watch.join("\n"));
+});
+
 test("words: dates, money, an empty message", () => {
   assert.equal(shortDate("2026-12-01"), "12/1");
   assert.equal(moneyWords(-125_766), "12.6 萬元");
