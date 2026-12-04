@@ -62,7 +62,15 @@ test("coach rounds: guests and students in, teachers and the owner out, no e-mai
       ...extra,
     });
     await insert("student", at("20:00"), at("20:30"), state(1_500, { reflection: "有等過前高" }), true);
-    await insert("mailname", at("20:01"), at("20:20"), state(-300));
+    await insert(
+      "mailname",
+      at("20:01"),
+      at("20:20"),
+      state(-300, {
+        plan: { focusCode: "2308", entry: "e", stop: "s", bias: "bullish", reason: "r", exit: { takeProfitTicks: 2, stopLossTicks: 6 } },
+        positions: [{ code: "2308", shares: 1000, averageCost: 100 }, { code: "2303", shares: 0, averageCost: 0 }],
+      }),
+    );
     await insert("guest-b", at("20:02"), at("20:40"), state(0, { cursor: 4, orders: [], fills: [] }));
     await insert("guest-a", at("20:03"), at("20:10"), state(200, { abandoned: true }), true);
     for (const staff of ["owner", "teacher-by-id", "teacher-mail", "profile-teacher"])
@@ -86,9 +94,17 @@ test("coach rounds: guests and students in, teachers and the owner out, no e-mai
     assert.equal(student.focusCode, "2308");
     assert.equal(student.equity - student.startingCash, 1_500);
     assert.equal(student.createdAt, at("20:00"));
-    assert.deepEqual(student.fills, [{ id: "o1", code: "2308", side: "buy" }]);
+    assert.deepEqual(student.fills, [{ id: "o1", code: "2308", side: "buy", shares: 1000, price: 100, fee: 20, tax: 0 }]);
+    assert.equal(student.exit, null, "no 自動出場 in the plan");
+    assert.deepEqual(student.open, []);
+    assert.deepEqual(runs[1].exit, { takeProfitTicks: 2, stopLossTicks: 6 });
+    assert.deepEqual(runs[1].open, [{ code: "2308", shares: 1000 }], "only stocks still held");
     assert.equal(runs[3].abandoned, true);
     assert.equal(runs[2].name, "", "a guest has no account name");
+
+    // 出席紀錄 (2026-12-04): accounts only, staff still out.
+    const accounts = await loadCoachRuns(sql, { from, to, accountsOnly: true }, CONFIG);
+    assert.deepEqual(accounts.map((run) => run.person), ["student", "mailname", "teacher-unverified"]);
 
     const recent = await loadCoachRuns(sql, { from, to, savedSince: at("20:35") }, CONFIG);
     assert.equal(recent.length, 6, "yesterday's round saved at 20:39 comes along");

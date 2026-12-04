@@ -25,7 +25,8 @@ import {
   type StockName,
 } from "./coach-stats.ts";
 import { loadCoachRuns, type CoachStaffConfig } from "./coach-runs.server.ts";
-import type { CoachDayView, CoachHistoryView, CoachLesson, CoachLiveView } from "./coach-copy.ts";
+import { attendance, dayRisk, type CoachReference } from "./coach-records.ts";
+import type { CoachDayView, CoachHistoryView, CoachLesson, CoachLiveView, CoachStudentsView } from "./coach-copy.ts";
 import { readDaySymbols } from "./market-days.server.ts";
 import { marketDataDir } from "./lessons/market-files.server.ts";
 import { MorningMarket } from "./morning-data.server.ts";
@@ -44,16 +45,20 @@ const todayOf = (now: number) => taipeiDate(now);
 
 // ── Stock names ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-const nameMaps = new Map<string, Promise<Map<string, string>>>();
+type DayStock = { name: string; reference: number };
+const nameMaps = new Map<string, Promise<Map<string, DayStock>>>();
 
-/** Names of a lesson day's stocks, from its published day index (names never change; 64 days kept). */
-function namesOf(dir: string, date: string): Promise<Map<string, string>> {
+/**
+ * Names and 參考價 of a lesson day's stocks, from its published day index (they never change; 64 days kept). The
+ * 參考價 sets the day's 漲停／跌停, which 部位風險's planned 停損／停利 respect.
+ */
+function namesOf(dir: string, date: string): Promise<Map<string, DayStock>> {
   const key = `${dir}\n${date}`;
   let names = nameMaps.get(key);
   if (!names) {
     names = readDaySymbols(dir, date)
-      .then((symbols) => new Map((symbols ?? []).map((symbol) => [symbol.code, symbol.name])))
-      .catch(() => new Map<string, string>());
+      .then((symbols) => new Map((symbols ?? []).map((symbol) => [symbol.code, { name: symbol.name, reference: symbol.referencePrice }])))
+      .catch(() => new Map<string, DayStock>());
     nameMaps.set(key, names);
     for (const old of nameMaps.keys()) {
       if (nameMaps.size <= 64) break;
@@ -63,10 +68,21 @@ function namesOf(dir: string, date: string): Promise<Map<string, string>> {
   return names;
 }
 
-async function stockNames(dir: string, runs: readonly CoachRun[]): Promise<StockName> {
+async function stockInfo(dir: string, runs: readonly CoachRun[]): Promise<{ name: StockName; reference: CoachReference }> {
   const dates = [...new Set(runs.flatMap((run) => (run.lessonDate ? [run.lessonDate] : [])))];
   const maps = new Map(dir ? await Promise.all(dates.map(async (date) => [date, await namesOf(dir, date)] as const)) : []);
-  return (date, code) => (date ? maps.get(date)?.get(code) : undefined) ?? code;
+  const of = (date: string | null, code: string) => (date ? maps.get(date)?.get(code) : undefined);
+  return {
+    name: (date, code) => of(date, code)?.name ?? code,
+    reference: (date, code) => {
+      const price = of(date, code)?.reference;
+      return typeof price === "number" && price > 0 ? price : undefined;
+    },
+  };
+}
+
+async function stockNames(dir: string, runs: readonly CoachRun[]): Promise<StockName> {
+  return (await stockInfo(dir, runs)).name;
 }
 
 // ── 今晚上課 ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -104,6 +120,7 @@ export function forgetCoachLesson(): void {
 export function clearCoachCaches(): void {
   lessonCache = null;
   pastCache = null;
+  studentsCache = null;
   dayCache.clear();
   nameMaps.clear();
 }
@@ -124,7 +141,7 @@ export async function coachLive({ sql, config, now, dir = marketDataDir() }: Coa
   return { ok: true, at: now, date: today, lesson: waited, counts: liveCounts(runs, today, now) };
 }
 
-// ── 全班成績 and 學生復盤 of one day ─────────────────────────────────────────────────────────────────────────────
+// ── 全班成績, 部位風險 and 學生復盤 of one day ───────────────────────────────────────────────────────────────────
 
 const dayCache = new Map<string, { at: number; value: Promise<CoachDayView> }>();
 
@@ -140,8 +157,14 @@ async function readDay(deps: CoachDeps, date: string): Promise<CoachDayView> {
   const from = taipeiDayStart(date);
   const runs = await loadCoachRuns(deps.sql, { from, to: from + DAY_MS, withText: true }, deps.config);
   const names = personNames(runs);
-  const stockName = await stockNames(deps.dir ?? marketDataDir(), runs);
-  return { ok: true, date, scores: dayScores(runs, names), reflections: dayReflections(runs, names, stockName) };
+  const stocks = await stockInfo(deps.dir ?? marketDataDir(), runs);
+  return {
+    ok: true,
+    date,
+    scores: dayScores(runs, names),
+    risk: dayRisk(runs, deps.now, stocks.name, stocks.reference, names),
+    reflections: dayReflections(runs, names, stocks.name),
+  };
 }
 
 /** Today is read fresh each time; a past day is kept ten minutes (30 days at most). */
@@ -281,4 +304,31 @@ export async function coachHistory(deps: CoachDeps): Promise<CoachHistoryView> {
     days: [...tonight, ...kept.days],
     practiceDays: [...(todays.length ? [today] : []), ...kept.practice],
   };
+}
+
+// ── 出席紀錄 ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** 出席紀錄 is read again after this long (during class it changes as students arrive). */
+const STUDENTS_TTL_MS = 2 * 60_000;
+let studentsCache: { today: string; at: number; value: Promise<CoachStudentsView> } | null = null;
+
+async function readStudents(deps: CoachDeps, today: string): Promise<CoachStudentsView> {
+  const history = await coachHistory(deps);
+  const classes = history.days.filter((day) => day.classDay).map((day) => ({ date: day.date, people: day.people }));
+  const end = taipeiDayStart(today) + DAY_MS;
+  const from = Math.max(taipeiDayStart(COACH_FIRST_CLASS), end - (COACH_HISTORY_DAYS + 1) * DAY_MS);
+  const runs = await loadCoachRuns(deps.sql, { from, to: end, accountsOnly: true }, deps.config);
+  const stocks = await stockInfo(deps.dir ?? marketDataDir(), runs);
+  return { ok: true, today, ...attendance(runs, classes, today, deps.now, stocks.name, stocks.reference) };
+}
+
+/** 出席紀錄: accounts since the first class (a guest cannot be followed from one week to the next). */
+export function coachStudents(deps: CoachDeps): Promise<CoachStudentsView> {
+  const today = todayOf(deps.now);
+  if (studentsCache && studentsCache.today === today && deps.now - studentsCache.at < STUDENTS_TTL_MS && deps.now >= studentsCache.at)
+    return studentsCache.value;
+  const value = readStudents(deps, today);
+  studentsCache = { today, at: deps.now, value };
+  value.catch(() => studentsCache?.value === value && (studentsCache = null));
+  return value;
 }

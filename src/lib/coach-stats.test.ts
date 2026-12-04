@@ -49,6 +49,8 @@ function run(person: string, overrides: Partial<CoachRun> = {}): CoachRun {
     reflection: "",
     orders: [],
     fills: [],
+    exit: null,
+    open: [],
     ...overrides,
   };
 }
@@ -64,8 +66,8 @@ function traded(person: string, pnl: number, how: "takeProfit" | "stopLoss" | "s
       { id: "s1", auto: how === "takeProfit" || how === "stopLoss" ? how : null, sellAll: how === "sellAll" },
     ],
     fills: [
-      { id: "b1", code, side: "buy" },
-      { id: "s1", code, side: "sell" },
+      { id: "b1", code, side: "buy", shares: 1000, price: 100, fee: 20, tax: 0 },
+      { id: "s1", code, side: "sell", shares: 1000, price: 100, fee: 20, tax: 0 },
     ],
     ...overrides,
   });
@@ -148,11 +150,11 @@ test("今晚上課: the funnel in people, rounds, who is playing now, and who is
 test("全班成績: bands, exits, the 主角股 share and the top 10 with shared ranks", () => {
   const runs = [
     traded("a", 60_000, "takeProfit", { completed: true, reflected: true, reflection: "照計畫" }),
-    traded("b", 12_000, "sellAll", { fills: [{ id: "b1", code: "2308", side: "buy" }, { id: "s1", code: "2308", side: "sell" }, { id: "s1", code: "2308", side: "sell" }] }),
+    traded("b", 12_000, "sellAll", { fills: [{ id: "b1", code: "2308", side: "buy", shares: 1000, price: 100, fee: 20, tax: 0 }, { id: "s1", code: "2308", side: "sell", shares: 1000, price: 100, fee: 20, tax: 0 }, { id: "s1", code: "2308", side: "sell", shares: 1000, price: 100, fee: 20, tax: 0 }] }),
     traded("c", 12_000, "own"),
     run("d"),
     traded("e", -500, "stopLoss", { focusCode: "2330" }),
-    traded("e", -400, "stopLoss", { focusCode: "2330", fills: [{ id: "b1", code: "2603", side: "buy" }, { id: "s1", code: "2603", side: "sell" }] }),
+    traded("e", -400, "stopLoss", { focusCode: "2330", fills: [{ id: "b1", code: "2603", side: "buy", shares: 1000, price: 100, fee: 20, tax: 0 }, { id: "s1", code: "2603", side: "sell", shares: 1000, price: 100, fee: 20, tax: 0 }] }),
     traded("f", -20_000, "stopLoss"),
     traded("g1", -70_000, "own"),
     traded("g2", 0, "own", { abandoned: true, completed: true }),

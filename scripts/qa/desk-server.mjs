@@ -1,6 +1,7 @@
 // Disposable QA server for trading-desk checks: temporary PGlite data, loopback ports only.
 // Never touches the production service or its data. Stop it with scripts/qa/desk-stop.mjs.
-// Usage: PORT_APP=<app> PORT_PROXY=<proxy> [QA_RETIRED_RUN=1] [MARKET_DATA_DIR=<real data, read only>] node scripts/qa/desk-server.mjs
+// Usage: PORT_APP=<app> PORT_PROXY=<proxy> [QA_RETIRED_RUN=1] [QA_COACH_SEED=1] [MARKET_DATA_DIR=<real data, read only>]
+//        node scripts/qa/desk-server.mjs
 import { fork } from "node:child_process";
 import { createServer, request as forward } from "node:http";
 import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -147,6 +148,21 @@ if (process.env.QA_RETIRED_RUN === "1") {
   app = await startApp();
 }
 
+// QA_COACH_SEED=1 (2026-12-04): two class days of students and guests for the 講師平台's 部位風險 and 出席紀錄
+// (coach-seed.mjs), written the same way: the app stopped, then started again.
+const coachSeed = process.env.QA_COACH_SEED === "1";
+if (coachSeed) {
+  await stopApp(app);
+  const [{ PGlite }, { seedCoachRounds }] = await Promise.all([import("@electric-sql/pglite"), import("./coach-seed.mjs")]);
+  const db = new PGlite({ dataDir: join(root, "data", "pglite") });
+  try {
+    await seedCoachRounds(db, { classCode: config.classCode });
+  } finally {
+    await db.close();
+  }
+  app = await startApp();
+}
+
 const proxy = createServer((req, res) => {
   const headers = { ...req.headers, host: `127.0.0.1:${appPort}`, origin: base, cookie: cookie() };
   const outgoing = forward(base + req.url, { method: req.method, headers }, (response) => {
@@ -171,7 +187,7 @@ await mkdir(stateDir, { recursive: true });
 // `fixture` tell the daily-lesson checks whether they are looking at the fixture (whose stocks they know) or real data.
 await writeFile(
   join(stateDir, `server-${proxyPort}.json`),
-  JSON.stringify({ runtime: root, appBase: base, gateCode: config.gateCode, marketData, fixture }),
+  JSON.stringify({ runtime: root, appBase: base, gateCode: config.gateCode, marketData, fixture, coachSeed }),
 );
 console.log(`QA ready: http://127.0.0.1:${proxyPort} (runtime ${root})`);
 

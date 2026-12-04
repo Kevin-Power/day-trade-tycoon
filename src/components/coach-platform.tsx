@@ -11,6 +11,7 @@ import {
   type CoachDayState,
   type CoachHistoryState,
 } from "@/components/coach-day";
+import { CoachRiskSection, CoachStudentsSection } from "@/components/coach-records";
 import { ArrowLeft, LoaderCircle, LogOut, RefreshCw } from "@/lib/icons";
 import {
   coachDayText,
@@ -55,11 +56,13 @@ export function CoachMessage({ title, text, children }: { title: string; text?: 
   );
 }
 
-type Tab = "live" | "scores" | "reviews" | "history" | "tools";
+type Tab = "live" | "scores" | "risk" | "reviews" | "students" | "history" | "tools";
 const TABS: readonly { id: Tab; label: string }[] = [
   { id: "live", label: "今晚上課" },
   { id: "scores", label: "全班成績" },
+  { id: "risk", label: "部位風險" },
   { id: "reviews", label: "學生復盤" },
+  { id: "students", label: "出席紀錄" },
   { id: "history", label: "歷次上課" },
   { id: "tools", label: "上課工具" },
 ];
@@ -135,8 +138,9 @@ function CoachPlatform({
   const [day, setDay] = useState(today);
   const [leaving, setLeaving] = useState(false);
   const [leaveError, setLeaveError] = useState(false);
-  const days = useCoachDays(tab === "scores" || tab === "reviews", day, today, onEnded);
-  const history = useCoachHistory(tab === "scores" || tab === "reviews" || tab === "history", onEnded);
+  const dayTab = tab === "scores" || tab === "risk" || tab === "reviews";
+  const days = useCoachDays(dayTab, day, today, onEnded);
+  const history = useCoachHistory(dayTab || tab === "history", onEnded);
 
   function openDay(date: string) {
     setDay(date);
@@ -202,9 +206,11 @@ function CoachPlatform({
         {tab === "scores" && (
           <CoachScoresSection day={day} today={today} days={days} history={history} onDay={setDay} />
         )}
+        {tab === "risk" && <CoachRiskSection day={day} today={today} days={days} history={history} onDay={setDay} />}
         {tab === "reviews" && (
           <CoachReviewsSection day={day} today={today} days={days} history={history} onDay={setDay} />
         )}
+        {tab === "students" && <CoachStudentsSection today={today} onEnded={onEnded} />}
         {tab === "history" && <CoachHistorySection today={today} history={history} onOpen={openDay} />}
         {tab === "tools" && (
           <div className="-mt-7">
@@ -222,7 +228,7 @@ function CoachPlatform({
 /** Tonight's 全班成績 and 復盤 change during class: opened again after this long, they are read again. */
 const TODAY_STALE_MS = 30_000;
 
-/** A day's 全班成績 and 學生復盤, loaded while either is on screen; kept per day for this visit (today briefly). */
+/** A day's 全班成績, 部位風險 and 學生復盤, loaded while one is on screen; kept per day for this visit (today briefly). */
 function useCoachDays(enabled: boolean, day: string, today: string, onEnded: () => void): CoachDayState {
   const [revision, setRevision] = useState(0);
   const [store, setStore] = useState<

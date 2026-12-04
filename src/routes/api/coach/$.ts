@@ -14,8 +14,9 @@ import { taipeiDate } from "@/lib/coach-stats";
 //   GET    /api/coach/session             who is looking (or why not)
 //   DELETE /api/coach/session             leaves the 講師平台 on this device
 //   GET    /api/coach/live                今晚上課
-//   GET    /api/coach/day?date=YYYY-MM-DD 全班成績 and 學生復盤 of a day
+//   GET    /api/coach/day?date=YYYY-MM-DD 全班成績, 部位風險 and 學生復盤 of a day
 //   GET    /api/coach/history             歷次上課 and the day picker
+//   GET    /api/coach/students            出席紀錄 (accounts only; 2026-12-04)
 
 // Opening the link: per address and for the whole site, like the classroom entry (the token is never logged).
 const enterLimiter = new GateRateLimiter(12, 600_000);
@@ -83,7 +84,7 @@ async function enter(request: Request): Promise<Response> {
 
 async function handle(request: Request, path: string): Promise<Response> {
   if (path === "enter") return request.method === "POST" ? enter(request) : reply({ ok: false, reason: "method" }, 405);
-  if (!["session", "live", "day", "history"].includes(path)) return reply({ ok: false, reason: "not-found" }, 404);
+  if (!["session", "live", "day", "history", "students"].includes(path)) return reply({ ok: false, reason: "not-found" }, 404);
   if (request.method === "DELETE" && path === "session") {
     if (!isAllowedGateOrigin(request)) return reply({ ok: false, reason: "origin" }, 403);
     // Leaving on a shared device: the teacher link's cookie and the classroom entry it renewed.
@@ -107,6 +108,7 @@ async function handle(request: Request, path: string): Promise<Response> {
     const data = await import("@/lib/coach-data.server");
     if (path === "live") return reply(await data.coachLive(await deps(now)), 200, cookies);
     if (path === "history") return reply(await data.coachHistory(await deps(now)), 200, cookies);
+    if (path === "students") return reply(await data.coachStudents(await deps(now)), 200, cookies);
     const date = new URL(request.url).searchParams.get("date");
     if (!data.coachDayAllowed(date, now)) return reply({ ok: false, reason: "date" }, 400, cookies);
     return reply(await data.coachDay(await deps(now), date), 200, cookies);

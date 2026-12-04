@@ -6,6 +6,7 @@ import type {
   CoachLiveView,
   CoachRefusal,
   CoachSession,
+  CoachStudentsView,
 } from "./coach-copy.ts";
 
 /** Opening a teacher link: "ok", refused ("closed"; "busy" after too many tries) or "offline" (try again). */
@@ -72,6 +73,7 @@ async function load<T extends { ok: true }>(path: string): Promise<T | CoachFail
 export const loadCoachLive = () => load<CoachLiveView>("/api/coach/live");
 export const loadCoachHistory = () => load<CoachHistoryView>("/api/coach/history");
 export const loadCoachDay = (date: string) => load<CoachDayView>(`/api/coach/day?date=${encodeURIComponent(date)}`);
+export const loadCoachStudents = () => load<CoachStudentsView>("/api/coach/students");
 
 /** What a failed load says on the page. */
 export function coachFailureText(failure: CoachFailure): string {

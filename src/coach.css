@@ -155,3 +155,51 @@ html:has(.coach-page) #app {
   border-color: #5b9bff;
   box-shadow: 0 0 0 3px rgb(91 155 255 / 0.2);
 }
+/* 部位風險 and 出席紀錄 (2026-12-04): a level badge (amber for size: red and green mean up and down here) and a
+   class-day chip per class since the student's first day. */
+.coach-level {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 1px 8px;
+  border: 1px solid #2a3341;
+  border-radius: 6px;
+  color: #a7b1c0;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.coach-level[data-level="high"] {
+  border-color: #ffb547;
+  background: #3a2a10;
+  color: #ffd08a;
+  font-weight: 600;
+}
+.coach-level[data-level="watch"] {
+  border-color: #7a5a24;
+  color: #ffb547;
+}
+.coach-level[data-level="ok"] {
+  border-color: #2d4b7d;
+  color: #9cc2ff;
+}
+.coach-panel[data-level="high"] {
+  border-color: #7a5a24;
+}
+.coach-day-chip {
+  padding: 2px 8px;
+  border: 1px solid #2a3341;
+  border-radius: 6px;
+  color: #a7b1c0;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.coach-day-chip[data-here="yes"] {
+  border-color: #2d4b7d;
+  background: #182640;
+  color: #d6e6ff;
+}
+.coach-day-chip[data-here="no"] {
+  border-style: dashed;
+  color: #ffb547;
+}

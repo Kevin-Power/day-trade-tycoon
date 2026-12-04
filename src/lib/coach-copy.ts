@@ -1,5 +1,6 @@
 // 石大哥's 講師平台 (2026-11-29): what the coach pages and their server answers share. Types and words only, safe for
 // the browser.
+import type { CoachClassCount, CoachRisk, CoachStudent } from "./coach-records.ts";
 import type { CoachLiveCounts, CoachPastDay, CoachReflection, CoachScores } from "./coach-stats.ts";
 import { lessonDayText } from "./lessons/class-lesson.ts";
 
@@ -47,7 +48,10 @@ export type CoachLiveView = {
   counts: CoachLiveCounts;
 };
 
-export type CoachDayView = { ok: true; date: string; scores: CoachScores; reflections: CoachReflection[] };
+export type CoachDayView = { ok: true; date: string; scores: CoachScores; risk: CoachRisk; reflections: CoachReflection[] };
+
+/** 出席紀錄 (2026-12-04): the class days with their head counts, and every account's record. */
+export type CoachStudentsView = { ok: true; today: string; classes: CoachClassCount[]; students: CoachStudent[] };
 
 export type CoachHistoryView = { ok: true; today: string; days: CoachPastDay[]; practiceDays: string[] };
 
@@ -79,6 +83,9 @@ export function pnlText(pnl: number): string {
   const abs = Math.abs(Math.round(pnl)).toLocaleString("zh-TW");
   return pnl > 0 ? `+${abs}` : pnl < 0 ? `−${abs}` : "0";
 }
+
+/** 紅漲綠跌: a result's colour class (up red, down green). */
+export const pnlTone = (pnl: number) => (pnl > 0 ? "text-up" : pnl < 0 ? "text-down" : "text-muted");
 
 /** 「45%」, or 「—」 with nothing to divide by. */
 export function percentText(part: number, whole: number): string {
