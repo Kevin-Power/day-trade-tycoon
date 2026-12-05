@@ -1,0 +1,46 @@
+[
+  {
+    "dpr": 1,
+    "drawn": 22245,
+    "soft": 13122,
+    "softPct": 59,
+    "sparkDashSoft": 0,
+    "indexDashRows": 1,
+    "indexDashSoft": 0,
+    "quoteDashRows": 2,
+    "quoteDashSoft": 0
+  },
+  {
+    "dpr": 1.25,
+    "drawn": 33687,
+    "soft": 21789,
+    "softPct": 64.7,
+    "sparkDashSoft": 0,
+    "indexDashRows": 1,
+    "indexDashSoft": 0,
+    "quoteDashRows": 2,
+    "quoteDashSoft": 0
+  },
+  {
+    "dpr": 1.5,
+    "drawn": 40935,
+    "soft": 26434,
+    "softPct": 64.6,
+    "sparkDashSoft": 0,
+    "indexDashRows": 1,
+    "indexDashSoft": 0,
+    "quoteDashRows": 2,
+    "quoteDashSoft": 0
+  },
+  {
+    "dpr": 2,
+    "drawn": 77924,
+    "soft": 52548,
+    "softPct": 67.4,
+    "sparkDashSoft": 0,
+    "indexDashRows": 2,
+    "indexDashSoft": 0,
+    "quoteDashRows": 4,
+    "quoteDashSoft": 0
+  }
+]
