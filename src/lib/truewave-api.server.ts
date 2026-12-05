@@ -2,7 +2,7 @@ import { MorningError } from "./morning-engine.ts";
 import {
   hasWorkingKey, readKeyState, readTruewaveList, removeKey, saveLinkList, type KeyState,
 } from "./truewave-store.server.ts";
-import { setTruewaveKey, syncTruewave, type SetKeyResult, type SyncDeps } from "./truewave-sync.server.ts";
+import { setTruewaveKey, syncTruewave, type SetKeyResult, type SyncDeps, type SyncResult } from "./truewave-sync.server.ts";
 import { LINK_MAX, TRUEWAVE_CODE, taipeiFromDate, type ImportSummary, type RemoteItem } from "./truewave.ts";
 
 export type TruewaveAction =
@@ -63,12 +63,16 @@ async function loadPage(deps: TruewaveDeps, user: { id: string; guest: boolean }
     source: list?.source ?? null,
     receivedAt: list?.receivedAt ?? null,
     remoteUpdatedAt: list?.remoteUpdatedAt ?? null,
-    items: (list?.items ?? []).map((item) => ({
-      ...item,
-      name: item.name ?? stocks.get(item.code) ?? null,
-      market: item.market ?? null,
-      here: stocks.has(item.code),
-    })),
+    items: (list?.items ?? []).map((item) => {
+      const here = stocks.has(item.code);
+      return {
+        ...item,
+        name: item.name ?? stocks.get(item.code) ?? null,
+        // Every stock the site has is 上市 (TWSE); a link brings no market, so only truewave's word covers the rest.
+        market: here ? "TWSE" : item.market ?? null,
+        here,
+      };
+    }),
     key,
     lastImport: list?.lastImport ?? null,
   };
@@ -76,19 +80,38 @@ async function loadPage(deps: TruewaveDeps, user: { id: string; guest: boolean }
 
 const IMPORT_SYNC_MIN_AGE_MS = 60_000;
 
+/**
+ * Ruling R14: with a working key, a link never truncates the complete list read with it (a link carries at most 50).
+ * A key checked fine under a minute ago answers from the stored list; otherwise one forced sync. When truewave cannot
+ * be reached (or was just found unreachable) the stored key list stays as it is. Only a key truewave refused, or no
+ * key list on hand, lets the link codes in as a normal import. Null: save the link.
+ */
+async function keyedImport(deps: TruewaveDeps, userId: string): Promise<object | null> {
+  const sql = await deps.read();
+  const state = await readKeyState(sql, userId);
+  if (!state || !hasWorkingKey(state)) return null;
+  const stored = await readTruewaveList(sql, userId);
+  const recent = state.checkedAt !== null && deps.now() - state.checkedAt < IMPORT_SYNC_MIN_AGE_MS;
+  if (recent && state.status === "ok" && stored?.source === "key") return { ok: true, synced: true, count: stored.items.length };
+  let status: SyncResult["status"] = state.status;
+  if (!recent) {
+    const result = await syncTruewave(deps, userId, { force: true });
+    if (result.ran && result.status === "ok") {
+      const list = await readTruewaveList(await deps.read(), userId);
+      return { ok: true, synced: true, count: list?.items.length ?? 0 };
+    }
+    status = result.status;
+  }
+  if (status === "unauthorized" || status === "none") return null;
+  const after = await readTruewaveList(await deps.read(), userId);
+  return after?.source === "key" ? { ok: true, synced: false, kept: true } : null;
+}
+
 async function importLink(deps: TruewaveDeps, user: { id: string }, action: Extract<TruewaveAction, { action: "import" }>): Promise<object> {
   // A link whose codes were all malformed must not wipe the member's list.
   if (action.codes.length === 0 && (action.badFormat ?? 0) > 0) throw invalid();
-  const state = await readKeyState(await deps.read(), user.id);
-  const recent = state?.checkedAt != null && deps.now() - state.checkedAt < IMPORT_SYNC_MIN_AGE_MS;
-  if (hasWorkingKey(state) && !recent) {
-    const result = await syncTruewave(deps, user.id, { force: true });
-    if (result.ran && result.status === "ok") {
-      const list = await readTruewaveList(await deps.read(), user.id);
-      return { ok: true, synced: true, count: list?.items.length ?? 0 };
-    }
-    // Otherwise the link is the newest data on hand; a later successful sync replaces it.
-  }
+  const keyed = await keyedImport(deps, user.id);
+  if (keyed) return keyed;
   const stocks = await deps.stocks();
   if (stocks.size === 0) throw new MorningError(503, "目前無法讀取真波清單，請稍後再試");
   const now = deps.now();

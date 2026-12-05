@@ -5,17 +5,13 @@ import { GateRateLimiter, gateRateKey } from "@/lib/gate/rate-limit.server";
 import { assertInquiryOrigin, readCourseInquiryJson, CourseInquiryError } from "@/lib/course-inquiries.server";
 import { MorningError } from "@/lib/morning-engine";
 
-const sourceRate = new GateRateLimiter(120, 60_000, 2_000);
+// Per IP 240 a minute, as /api/daily: a class shares one IP and every desk and lobby load sends a sync (ruling R16).
+const sourceRate = new GateRateLimiter(240, 60_000, 2_000);
 const userRate = new GateRateLimiter(30, 60_000, 2_000);
 let active = 0;
 const reply = (body: object, status = 200) => Response.json(body, {
   status, headers: { "Cache-Control": "private, no-store", "Vary": "Cookie, Origin", ...(status === 429 ? { "Retry-After": "1" } : {}) },
 });
-/** QA scripts set TRUEWAVE_NOW_ISO to pin the clock; production never sets it. */
-function now(): number {
-  const pinned = Date.parse(process.env.TRUEWAVE_NOW_ISO ?? "");
-  return Number.isFinite(pinned) ? pinned : Date.now();
-}
 async function handle(request: Request): Promise<Response> {
   let counted = false;
   try {
@@ -29,13 +25,14 @@ async function handle(request: Request): Promise<Response> {
     if (!session?.user) throw new MorningError(401, "請先登入學員帳號");
     if (!userRate.take(session.user.id)) throw new MorningError(429, "操作較頻繁，請稍候再試");
     const input = request.method === "POST" ? await readCourseInquiryJson(request) : undefined;
-    const [{ getSql, withSqlTransaction }, { serveTruewave }, { newestDayStocks }] = await Promise.all([
+    const [{ getSql, withSqlTransaction }, { serveTruewave }, { newestDayStocks }, { truewaveNow }] = await Promise.all([
       import("@/lib/db"), import("@/lib/truewave-api.server"), import("@/lib/lessons/daily-lessons.server"),
+      import("@/lib/truewave-client.server"),
     ]);
     const dir = process.env.MARKET_DATA_DIR?.trim() ?? "";
-    // The market files are read here, outside any database transaction.
+    // The market files are read here, outside any database transaction. QA may pin the clock beside its fake truewave.
     const deps = {
-      read: getSql, transaction: withSqlTransaction, secret: config.secret, now,
+      read: getSql, transaction: withSqlTransaction, secret: config.secret, now: () => truewaveNow(),
       stocks: () => newestDayStocks(dir),
     };
     const user = { id: session.user.id, guest: session.user.isAnonymous === true };

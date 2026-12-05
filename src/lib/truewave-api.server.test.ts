@@ -112,7 +112,7 @@ test("a guest cannot set a key", () => fixture(async ({ deps, calls }) => {
 }));
 
 for (const kind of ["unauthorized", "error"] as const)
-  test(`import falls back to the link when the sync is ${kind}`, () => fixture(async ({ deps, sql, calls, mode }) => {
+  test(`import falls back to the link when the sync is ${kind} and no key list is stored`, () => fixture(async ({ deps, sql, calls, mode }) => {
     await saveKey(sql, "alice", KEY, SECRET, NOW - 5_000_000);
     mode.kind = kind;
     const result = await serveTruewave(deps, alice, post({ action: "import", codes: ["2330", "3037"] })) as { synced: boolean; summary: { saved: number } };
@@ -130,6 +130,78 @@ test("a key checked under 60 seconds ago is not hammered by link imports", () =>
   assert.equal(result.synced, false);
   assert.equal(calls.length, 0);
   assert.deepEqual((await readTruewaveList(sql, "alice"))?.items.map((item) => item.code), ["2330"]);
+}));
+
+// Ruling R14: a link never truncates a complete key list. 65 codes on truewave, the link carries the newest 50.
+const sixtyFive = Array.from({ length: 65 }, (_, index) => String(2000 + index));
+const linkOf50 = sixtyFive.slice(15);
+const listCodes = async (sql: Sql) => (await readTruewaveList(sql, "alice"))?.items.map((item) => item.code);
+
+test("a link right after a fresh key sync keeps the key list and calls nobody (R14)", () => fixture(async ({ deps, sql, calls, set }) => {
+  set(sixtyFive);
+  await serveTruewave(deps, alice, post({ action: "setKey", key: KEY }));
+  const before = await readTruewaveList(sql, "alice");
+  assert.equal(before?.items.length, 65);
+  const tenSecondsLater = { ...deps, now: () => NOW + 10_000 };
+  const result = await serveTruewave(tenSecondsLater, alice, post({ action: "import", codes: linkOf50, full: true }));
+  assert.deepEqual(result, { ok: true, synced: true, count: 65 });
+  assert.equal(calls.length, 1, "only the setKey call");
+  assert.deepEqual(await readTruewaveList(sql, "alice"), before, "nothing written");
+}));
+
+test("a sync error keeps a stored key list (R14)", () => fixture(async ({ deps, sql, calls, mode, set }) => {
+  set(sixtyFive);
+  const earlier = { ...deps, now: () => NOW - 5_000_000 };
+  await serveTruewave(earlier, alice, post({ action: "setKey", key: KEY }));
+  const before = await readTruewaveList(sql, "alice");
+  mode.kind = "error";
+  const result = await serveTruewave(deps, alice, post({ action: "import", codes: linkOf50, full: true }));
+  assert.deepEqual(result, { ok: true, synced: false, kept: true });
+  assert.equal(calls.length, 2, "setKey, then one forced sync");
+  assert.deepEqual(await readTruewaveList(sql, "alice"), before, "the list is not written");
+  // The key was just marked 'error' (checked now): another link a few seconds later neither calls nor writes.
+  const result2 = await serveTruewave({ ...deps, now: () => NOW + 5_000 }, alice, post({ action: "import", codes: ["2330"] }));
+  assert.deepEqual(result2, { ok: true, synced: false, kept: true });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await listCodes(sql), sixtyFive);
+}));
+
+test("an unauthorized key lets the link replace the key list (R14)", () => fixture(async ({ deps, sql, mode, set }) => {
+  set(sixtyFive);
+  await serveTruewave({ ...deps, now: () => NOW - 5_000_000 }, alice, post({ action: "setKey", key: KEY }));
+  mode.kind = "unauthorized";
+  const result = await serveTruewave(deps, alice, post({ action: "import", codes: ["2330", "3037"] })) as { synced: boolean; summary: { saved: number } };
+  assert.equal(result.synced, false);
+  assert.equal(result.summary.saved, 2);
+  const list = await readTruewaveList(sql, "alice");
+  assert.equal(list?.source, "link");
+  assert.deepEqual(list?.items.map((item) => item.code), ["2330", "3037"]);
+}));
+
+test("a working key over a link list (after a 401, then an outage) still takes the newer link (R14)", () => fixture(async ({ deps, sql, mode }) => {
+  await serveTruewave(deps, alice, post({ action: "import", codes: ["2317"] }));
+  await saveKey(sql, "alice", KEY, SECRET, NOW - 5_000_000);
+  mode.kind = "error";
+  const result = await serveTruewave(deps, alice, post({ action: "import", codes: ["2330", "3037"] })) as { synced: boolean; kept?: boolean };
+  assert.equal(result.synced, false);
+  assert.equal(result.kept, undefined);
+  assert.deepEqual(await listCodes(sql), ["2330", "3037"]);
+}));
+
+test("GET says 上市 for link stocks the site has (B4)", () => fixture(async ({ deps, set }) => {
+  await serveTruewave(deps, alice, post({ action: "import", codes: ["2330", "6488"] }));
+  const linkPage = await serveTruewave(deps, alice, { method: "GET" }) as { items: { code: string; market: string | null }[] };
+  assert.deepEqual(linkPage.items.map((item) => [item.code, item.market]), [["2330", "TWSE"]]);
+  // A keyed list: truewave's market for stocks the site lacks, 上市 for the ones it has, unknown otherwise.
+  set(["2330", "6488", "00878"]);
+  const fetchList = async () => ({
+    kind: "ok" as const,
+    remote: { ...remote(["2330", "6488", "00878"]), items: remote(["2330", "6488", "00878"]).items.map((item) =>
+      item.code === "6488" ? { ...item, market: "OTC" as const } : item.code === "00878" ? { ...item, market: null } : { ...item, market: null }) },
+  });
+  await serveTruewave({ ...deps, fetchList }, alice, post({ action: "setKey", key: KEY }));
+  const keyPage = await serveTruewave(deps, alice, { method: "GET" }) as { items: { code: string; market: string | null }[] };
+  assert.deepEqual(keyPage.items.map((item) => [item.code, item.market]), [["2330", "TWSE"], ["6488", "OTC"], ["00878", null]]);
 }));
 
 test("import writes nothing when the market data is unreadable or the link is all malformed", () => fixture(async ({ deps, sql, mode }) => {

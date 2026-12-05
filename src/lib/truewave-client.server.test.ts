@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { fetchTruewaveList, truewaveBase, TRUEWAVE_API } from "./truewave-client.server.ts";
+import { fetchTruewaveList, truewaveBase, truewaveNow, TRUEWAVE_API } from "./truewave-client.server.ts";
 
 const KEY = "wl_" + "a1B2c3D4".repeat(4);
 const GOOD = { updatedAt: "2026-12-05T12:00:00Z", count: 1, max: 200, items: [{ code: "2330", name: "台積電", market: "TWSE", note: null }] };
@@ -137,4 +137,15 @@ test("truewaveBase only takes a loopback http override", () => {
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1/api" }), TRUEWAVE_API); // a port is required
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1:4010/api/ext/watchlist" }), "http://127.0.0.1:4010/api/ext/watchlist");
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://localhost:4010/x" }), "http://localhost:4010/x");
+});
+
+test("the QA clock pin works only beside a loopback truewave (production never pins)", () => {
+  const pinned = "2026-10-21T20:00:00+08:00";
+  const real = Date.parse("2026-12-06T10:00:00Z");
+  const fake = "http://127.0.0.1:18942/api/ext/watchlist";
+  assert.equal(truewaveNow({}, real), real);
+  assert.equal(truewaveNow({ TRUEWAVE_NOW_ISO: pinned }, real), real, "no TRUEWAVE_API_BASE: the real clock");
+  assert.equal(truewaveNow({ TRUEWAVE_NOW_ISO: pinned, TRUEWAVE_API_BASE: "https://evil.example/api" }, real), real);
+  assert.equal(truewaveNow({ TRUEWAVE_NOW_ISO: pinned, TRUEWAVE_API_BASE: fake }, real), Date.parse(pinned));
+  assert.equal(truewaveNow({ TRUEWAVE_NOW_ISO: "not a date", TRUEWAVE_API_BASE: fake }, real), real);
 });

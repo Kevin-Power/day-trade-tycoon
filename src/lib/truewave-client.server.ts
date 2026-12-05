@@ -25,6 +25,16 @@ export function truewaveBase(env: Record<string, string | undefined> = process.e
   return TRUEWAVE_API;
 }
 
+/**
+ * The time the truewave route works with. QA pins it with TRUEWAVE_NOW_ISO, honoured only while TRUEWAVE_API_BASE
+ * points at a loopback fake (so a stray variable on the real site can never move the date rule).
+ */
+export function truewaveNow(env: Record<string, string | undefined> = process.env, real: number = Date.now()): number {
+  if (truewaveBase(env) === TRUEWAVE_API) return real;
+  const pinned = Date.parse(env.TRUEWAVE_NOW_ISO ?? "");
+  return Number.isFinite(pinned) ? pinned : real;
+}
+
 // At most 4 calls to Truewave at once, site-wide.
 let running = 0;
 const waiting: Array<() => void> = [];
