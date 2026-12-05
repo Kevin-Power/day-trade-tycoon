@@ -25,7 +25,7 @@ async function fixture(run: (tools: { db: PGlite; tx: <T>(work: (sql: Sql) => Pr
   const root = await mkdtemp(join(tmpdir(), "discipline-sql-test-"));
   const db = new PGlite({ dataDir: join(root, "pglite") });
   try {
-    for (const migration of ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql"])
+    for (const migration of ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql", "0012_truewave.sql"])
       await db.exec(await readFile(new URL("../../migrations/" + migration, import.meta.url), "utf8"));
     for (const [id, anonymous] of [["alice", false], ["guest", true]] as const)
       await db.query('INSERT INTO "user"(id,name,email,"emailVerified","isAnonymous") VALUES($1,$1,$2,FALSE,$3)', [id, id + "@example.invalid", anonymous]);

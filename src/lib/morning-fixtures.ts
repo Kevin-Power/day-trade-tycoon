@@ -183,7 +183,7 @@ export function sqlFor(db: Db): Sql {
   return sql;
 }
 
-const MIGRATIONS = ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql"];
+const MIGRATIONS = ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql", "0012_truewave.sql"];
 
 /** Members with an accepted profile; guests are anonymous accounts; "unconsented" has a profile without the statement. */
 export const MEMBERS = ["alice", "bob", "member"] as const;
