@@ -24,7 +24,7 @@
 
 ## Review Focus
 
-1. **前一天沒有這檔或沒有前一天**（例如 10/21、新上市股）：期待那檔沒有三關價、圖上沒有線，也不會丟錯。（Task 1 測試 `no previous day, no gates`）
+1. **前一天沒有這檔或沒有前一天**（例如資料裡的第一個全市場交易日、新上市股；真實資料從 10/16 起是全市場，10/21 有前一天 10/20，只有測試假資料只放 10/21 一天時它才沒有）：期待那檔沒有三關價、圖上沒有線，也不會丟錯。（Task 1 測試 `no previous day, no gates`）
 2. **±10% 模式下三關價超出漲跌停**：期待那條不畫，其他照畫，刻度不變。（Task 2 測試 `fixed band drops a gate beyond ±10%`）
 3. **三條線和成本、停利、停損、前高擠在一起**：期待線全畫，放不下的三關標籤被省略，成本、停利、停損、前高的標籤優先保留。（Task 2：在 `fitLabels` 的排序裡，三關排在其他 level 之後，並有測試）
 4. **整天只有零星成交的股票**（高 = 低）：期待三條線同價、不丟錯。（Task 1 測試 `flat day gives one price`）
@@ -47,7 +47,8 @@
   export function threeGates(high: number, low: number): ThreeGates | null; // null unless both finite, > 0, high >= low
   export function dayHighLow(rows: readonly (readonly number[])[]): { high: number; low: number } | null; // rows [t,o,h,l,c,v,a]; ignores h/l <= 0
   export function gateLevels(gates: ThreeGates | null | undefined, previous: number, band?: number): { price: number; label: string; tone: "gate" }[];
-  // band given (±10% fixed): drops a gate outside previous*(1±band); band undefined (放大 / K線): keeps all three
+  // band given (±10% fixed): drops a gate outside previous*(1±band); band undefined: keeps all three
+  // (as built, after rulings G1 and G2 revised 2026-12-06: the desk passes ±10% on 江波, 放大 and K線 alike)
   ```
 
 - [ ] **Step 1: 寫失敗的測試** `three-gates.test.ts`：
