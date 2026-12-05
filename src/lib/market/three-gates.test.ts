@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { chartZoomBand, JIANGBO_BAND } from "./chart-data.ts";
 import { roundToTick } from "./ticks.ts";
 import { dayHighLow, gateLevels, threeGates } from "./three-gates.ts";
 
@@ -44,4 +45,28 @@ test("gateLevels drops a gate beyond the band when one is given, keeps all three
   ]);
   assert.deepEqual(gateLevels(null, 100), []);
   assert.deepEqual(gateLevels(undefined, 100, 0.1), []);
+});
+
+test("chartZoomBand counts the gates", () => {
+  // The desk's 放大 holds the revealed highs and lows (±1% here, so ±2%) and, since 2026-12-06, the gates too.
+  assert.equal(chartZoomBand(100, [101, 99]), 0.02);
+  assert.equal(chartZoomBand(100, [101, 99, 104.5]), 0.05);
+  const gates = gateLevels({ upper: 104.5, middle: 100.5, lower: 96.5 }, 100, JIANGBO_BAND);
+  assert.equal(chartZoomBand(100, [101, 99, ...gates.map((level) => level.price)]), 0.05);
+});
+
+test("fixed band drops a gate beyond ±10%", () => {
+  assert.deepEqual(gateLevels({ upper: 111, middle: 100, lower: 89 }, 100, 0.1), [{ price: 100, label: "中關", tone: "gate" }]);
+  // On the edge of the band a gate stays: 110 is the ±10% frame's top.
+  assert.deepEqual(gateLevels({ upper: 110, middle: 100, lower: 90 }, 100, 0.1).map((level) => level.label), ["上關", "中關", "下關"]);
+});
+
+test("放大 leaves out a gate the day cannot reach, so it neither sits off the chart nor squeezes the zoom to ±10%", () => {
+  // A wide day before (low 92, high 108: 上關 114, 下關 85.9): 放大 stops at ±10%, so those two could not be drawn,
+  // and counting them would force every minute onto ±10%. Only 中關 is drawn and counted.
+  const gates = threeGates(108, 92)!;
+  assert.deepEqual(gates, { upper: 114, middle: 100, lower: 85.9 });
+  const levels = gateLevels(gates, 100, JIANGBO_BAND);
+  assert.deepEqual(levels.map((level) => level.label), ["中關"]);
+  assert.equal(chartZoomBand(100, [101, 99, ...levels.map((level) => level.price)]), 0.02);
 });

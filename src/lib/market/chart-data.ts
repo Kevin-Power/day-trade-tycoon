@@ -755,16 +755,19 @@ export type PlacedChartLabel = {
 };
 export const LABEL_PADDING = 4;
 
-/** Labels for extra horizontal levels (e.g. 昨高): at the right edge, just above the line, or below it near the top. */
+/**
+ * Labels for extra horizontal levels (e.g. 昨高): at the right edge, just above the line, or below it near the top.
+ * A 三關價 level (tone "gate") is keyed gate-N, so its label yields to the others (placeChartLabels).
+ */
 export function levelChartLabels(
-  levels: readonly { price: number; label: string; color?: string; priceText?: string }[],
+  levels: readonly { price: number; label: string; color?: string; priceText?: string; tone?: string }[],
   place: { x: number; top: number; lineHeight: number; color: string; yOf: (price: number) => number; priceText: (price: number) => string },
 ): ChartLabel[] {
   return levels.map((level, index) => {
     const y = place.yOf(level.price);
     const above = y - place.top >= place.lineHeight;
     return {
-      key: `level-${index}`,
+      key: `${level.tone === "gate" ? "gate" : "level"}-${index}`,
       text: level.label,
       price: level.price,
       priceText: level.priceText ?? place.priceText(level.price),
@@ -810,9 +813,56 @@ export function chartLabelLayers(
   under: PlacedChartLabel[];
   over: PlacedChartLabel[];
 } {
+  // The 三關價 labels go under in every view, K線 included: they never hide a candle (2026-12-06).
   const under = (label: PlacedChartLabel) =>
-    band || label.keys.every((key) => key === "limit-up" || key === "limit-down");
+    band || label.keys.every((key) => key === "limit-up" || key === "limit-down" || isGateKey(key));
   return { under: placed.filter(under), over: placed.filter((label) => !under(label)) };
+}
+
+const isGateKey = (key: string) => key.startsWith("gate-");
+
+/** How important an in-plot label is, most first: 前高 and the levels (成本, 停利, 停損), the chart's own marks, then the 三關價. */
+function labelImportance(key: string): number {
+  if (key.startsWith("swing-") || key.startsWith("level-")) return 0;
+  if (isGateKey(key)) return 8;
+  return ["prev", "high", "low", "open", "average", "limit-up", "limit-down"].indexOf(key) + 1;
+}
+
+/** The labels most important first (fitLabels places them in this order); equal ones keep their order. */
+export function sortChartLabels<T extends Pick<ChartLabel, "key">>(labels: readonly T[]): T[] {
+  return [...labels].sort((a, b) => labelImportance(a.key) - labelImportance(b.key));
+}
+
+/**
+ * Places a chart's in-plot labels (resolveChartLabels; `fit`: the cramped charts' rule, most important first and at most
+ * a line from their price). The 三關價 labels (2026-12-06) yield on every chart: they are placed after all the others,
+ * never move one, and each sits where levelChartLabels put it (just over its line), else just under its line (a line
+ * and 2 px down, so its box leaves the line showing), else a line and 2 px higher, or is left out (its line is still
+ * drawn), so 成本, 停利, 停損 and 前高 keep their labels where the gates crowd them.
+ */
+export function placeChartLabels(
+  labels: readonly ChartLabel[],
+  bounds: { left: number; right: number; top: number; bottom: number },
+  measure: (text: string) => number,
+  lineHeight: number,
+  { fit = false }: { fit?: boolean } = {},
+): PlacedChartLabel[] {
+  const ordered = fit ? sortChartLabels(labels) : labels;
+  const placed = resolveChartLabels(
+    ordered.filter((label) => !isGateKey(label.key)),
+    bounds,
+    measure,
+    lineHeight,
+    fit ? { maxShiftLines: 1 } : {},
+  );
+  const gates = resolveChartLabels(
+    ordered.filter((label) => isGateKey(label.key)),
+    bounds,
+    measure,
+    lineHeight,
+    { maxShiftLines: 1, taken: placed, shift: lineHeight + 2 },
+  );
+  return [...placed, ...gates];
 }
 
 export function chartLabelText(label: Pick<PlacedChartLabel, "parts" | "priceText">): string {
@@ -900,13 +950,16 @@ export function placeBreakoutTags(
  * placed in the order given, most important first, each at most that many lines from its own
  * price; one that cannot be placed there without overlapping is left out rather than drawn on
  * another label or beside another price's line.
+ *
+ * With `maxShiftLines` as well: `taken`, labels placed before by another call, which these go around and never on;
+ * `shift`, the step in px of each move (default a line).
  */
 export function resolveChartLabels(
   labels: readonly ChartLabel[],
   bounds: { left: number; right: number; top: number; bottom: number },
   measure: (text: string) => number,
   lineHeight: number,
-  options: { maxShiftLines?: number } = {},
+  options: { maxShiftLines?: number; taken?: readonly PlacedChartLabel[]; shift?: number } = {},
 ): PlacedChartLabel[] {
   const widthOf = (label: Pick<PlacedChartLabel, "parts" | "priceText">) =>
     measure(chartLabelText(label)) + LABEL_PADDING * 2;
@@ -950,15 +1003,17 @@ export function resolveChartLabels(
   const settled: PlacedChartLabel[] = [];
   const limit = options.maxShiftLines;
   if (limit !== undefined) {
+    const taken = options.taken ?? [];
+    const step = options.shift ?? lineHeight;
     for (const label of placed) {
       const wanted = clampY(label.y);
       const offsets = [0, ...Array.from({ length: Math.max(0, Math.floor(limit)) }, (_, i) => [i + 1, -(i + 1)]).flat()];
       const y = offsets
-        .map((offset) => wanted + offset * lineHeight)
+        .map((offset) => wanted + offset * step)
         .find(
           (slot) =>
             slot === clampY(slot) &&
-            !settled.some(
+            ![...taken, ...settled].some(
               (other) =>
                 label.left < other.left + other.width &&
                 other.left < label.left + label.width &&

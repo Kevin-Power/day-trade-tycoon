@@ -41,6 +41,7 @@
   --td-accent-wash: rgb(91 155 255 / 0.16);
   --td-ema-fast: #7dd3fc;
   --td-ema-slow: #c084fc;
+  --td-gate: #f06ad0;
   --td-radius: 8px;
   --td-hairline: 1px;
 
@@ -64,6 +65,9 @@
   --color-vol: #7d8b99;
   --color-ema-fast: var(--td-ema-fast);
   --color-ema-slow: var(--td-ema-slow);
+  /* 三關價 (2026-12-06): magenta, apart from 前高's amber, 昨's gold, 停利／停損's red and green, 成本's blue and both
+     EMAs; dash-dot on the chart. The desk has this one ink theme whatever the system's light or dark setting. */
+  --color-gate: var(--td-gate);
 
   display: flex;
   flex-direction: column;

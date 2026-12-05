@@ -119,6 +119,7 @@ import {
   type DeskScale,
 } from "@/lib/market/chart-data";
 import { deriveSwingHighs } from "@/lib/market/swing-highs";
+import { gateLevels } from "@/lib/market/three-gates";
 import {
   MORNING_EXERCISES,
   getMorningExercise,
@@ -2133,7 +2134,11 @@ function MorningChart({
     .map((fill) => ({ t: fill.t, p: fill.price, side: fill.side }));
   // A holding: its 成本 as a solid accent line, its 停利／停損觸價單 (up and down colours) as dashed ones.
   const held = session?.positions.find((position) => position.code === symbol.code && position.shares > 0);
-  const levels = holdingLevels(held);
+  // 三關價 (2026-12-06), from the day before's high and low: on 江波 (±10% and 放大) a gate beyond the day's ±10% is left
+  // out, as the day cannot reach it and 放大 stops at ±10% (it would sit off the chart and force every minute onto
+  // ±10%); K線 keeps all three, its price range grows to hold them. 放大 counts the gates it draws.
+  const gates = gateLevels(symbol.gates, symbol.previousClose, candles ? undefined : JIANGBO_BAND);
+  const levels = [...holdingLevels(held), ...gates];
   const band = candles
     ? undefined
     : zoom
@@ -2173,7 +2178,7 @@ function MorningChart({
             priceBand={band}
             emaPeriods={DESK_EMA_PERIODS}
             interactive
-            ariaLabel={`${catalog.date} ${code} ${symbol.name}歷史${band ? `江波圖（昨收上下 ${Math.round(band * 100)}%${zoom ? "，放大" : ""}）` : "一分鐘K線"}，只包含已揭露分鐘，最新一分鐘依富邦的真實逐筆成交重播，播完時是這分鐘的收盤價，${sourceBacked ? "含均價與成交量（張）" : "不顯示成交量或均價"}。${held ? `庫存 ${held.shares / 1000} 張，成本 ${fillPriceText(held.averageCost)}。` : ""}${lastComplete ? `最新完整分鐘 ${formatTime(lastComplete.t).slice(0, 5)} 開 ${formatPrice(lastComplete.o)} 高 ${formatPrice(lastComplete.h)} 低 ${formatPrice(lastComplete.l)} 收 ${formatPrice(lastComplete.c)}。` : "第一分鐘重播中。"}`}
+            ariaLabel={`${catalog.date} ${code} ${symbol.name}歷史${band ? `江波圖（昨收上下 ${Math.round(band * 100)}%${zoom ? "，放大" : ""}）` : "一分鐘K線"}，只包含已揭露分鐘，最新一分鐘依富邦的真實逐筆成交重播，播完時是這分鐘的收盤價，${sourceBacked ? "含均價與成交量（張）" : "不顯示成交量或均價"}。${held ? `庫存 ${held.shares / 1000} 張，成本 ${fillPriceText(held.averageCost)}。` : ""}${gates.length ? `三關價：${gates.map((gate) => `${gate.label} ${formatPrice(gate.price)}`).join("、")}。` : ""}${lastComplete ? `最新完整分鐘 ${formatTime(lastComplete.t).slice(0, 5)} 開 ${formatPrice(lastComplete.o)} 高 ${formatPrice(lastComplete.h)} 低 ${formatPrice(lastComplete.l)} 收 ${formatPrice(lastComplete.c)}。` : "第一分鐘重播中。"}`}
           />
         ) : (
           <div className="td-chart-waiting">
