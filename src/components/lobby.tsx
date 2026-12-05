@@ -39,6 +39,7 @@ import { DisplayControls } from "@/components/display-controls";
 import { BrandMark } from "@/components/brand-mark";
 import { RealCandlesLink } from "@/components/real-candles-entry";
 import { PracticeGoalReminder } from "@/components/practice-goal";
+import { TruewaveLobby } from "@/components/truewave-lobby";
 import { TodayCard } from "@/components/today-card";
 import { LevelStrip } from "@/components/level-strip";
 import { DailyCard } from "@/components/daily-card";
@@ -256,6 +257,8 @@ export function Lobby() {
         )}
 
         <PracticeGoalReminder />
+
+        <TruewaveLobby />
 
         {!userId && <ClassroomAccount />}
 
