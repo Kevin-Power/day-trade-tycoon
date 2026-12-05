@@ -1,0 +1,99 @@
+// A learner's 真波股研 (Truewave) watch list laid over a lesson day's picker (design §3): from the lesson after the
+// list arrived it is the default 自選, with the day's usual list kept as the other choice; on the teacher's class day
+// the usual list stays and the watch list is the other choice. Pure and browser-safe: the picker the server shares
+// between requests goes in, a new one comes out, and nothing of the one that went in is ever changed.
+import type { LessonPicker, PickerFocus, PickerList } from "./lessons/types.ts";
+import { monthDay, nextWeekday, weekdayMark, type TruewaveItem } from "./truewave.ts";
+
+/**
+ * What the server found of a learner's list for one lesson day `L`. `due`: the codes with fromDate < L. `picked`: those
+ * of them practisable that day and through the strict check, by code, at most MAX_RUN_CODES. `focus`: the recommended
+ * 主角股 among `picked` (null when none could be had in time). `total`: the codes on the list. `later`: the items not
+ * due yet. `receivedDate`: the Taipei date the list was received ("YYYY-MM-DD").
+ */
+export type TruewaveOverlay = {
+  due: string[];
+  picked: string[];
+  focus: string | null;
+  total: number;
+  later: TruewaveItem[];
+  receivedDate: string;
+};
+
+const NONE_PRACTISABLE = "你的真波清單這天沒有本站有行情的股票";
+
+const copyFocus = (focus: PickerFocus | null): PickerFocus | null => (focus ? { ...focus } : null);
+
+function copyList(list: PickerList): PickerList {
+  return { kind: list.kind, defaults: [...list.defaults], note: { ...list.note }, focus: copyFocus(list.focus) };
+}
+
+/** The list a picker shows now, as `kind`. */
+const listShown = (picker: LessonPicker, kind: PickerList["kind"]): PickerList =>
+  ({ kind, defaults: picker.defaults, note: picker.note, focus: picker.focus });
+
+/** The picker showing `primary`, with `alternative` (when there is one) as the other choice; its lists are copies. */
+function showing(picker: LessonPicker, primary: PickerList, alternative: PickerList | undefined): LessonPicker {
+  const out: LessonPicker = { ...picker, defaults: [...primary.defaults], note: { ...primary.note }, focus: copyFocus(primary.focus) };
+  delete out.listKind;
+  delete out.alternative;
+  if (alternative) {
+    out.listKind = primary.kind;
+    out.alternative = copyList(alternative);
+  }
+  return out;
+}
+
+/** The picker as it was, its lists copied, with the line saying why the watch list is not used. */
+function withLine(base: LessonPicker, line: string): LessonPicker {
+  return { ...showing(base, listShown(base, "standard"), undefined), truewaveLine: line };
+}
+
+const earliest = (dates: readonly string[]): string => dates.reduce((a, b) => (b < a ? b : a));
+const latest = (dates: readonly string[]): string => dates.reduce((a, b) => (b > a ? b : a));
+
+function truewaveList(overlay: TruewaveOverlay): PickerList {
+  const focus = overlay.focus !== null && overlay.picked.includes(overlay.focus) ? overlay.focus : null;
+  const byCode = [...overlay.picked].sort();
+  const notHere = overlay.due.length - overlay.picked.length;
+  const parts: string[] = [];
+  if (notHere > 0) parts.push(`${notHere} 檔本站沒有行情`);
+  if (overlay.later.length > 0) {
+    // Codes received on different days: the lesson from which every one of them counts.
+    const from = nextWeekday(latest(overlay.later.map((item) => item.fromDate)));
+    parts.push(`${overlay.later.length} 檔要到 ${monthDay(from)} 的教材起才算`);
+  }
+  return {
+    kind: "truewave",
+    defaults: focus === null ? byCode : [focus, ...byCode.filter((code) => code !== focus)],
+    note: {
+      title: `預設：你的真波觀察清單（${monthDay(overlay.receivedDate)} 收到，${overlay.picked.length} 檔）`,
+      detail: parts.length ? `清單 ${overlay.total} 檔：${parts.join("，")}` : null,
+    },
+    focus: focus === null ? null : { code: focus, by: "recommended" },
+  };
+}
+
+/**
+ * The learner's picker for the day. Nothing due yet: the usual picker and a line naming the first lesson the list
+ * counts on. Due but none practisable: the usual picker and a line saying so. Otherwise the watch list is the default
+ * and the usual list the other choice, except on the teacher's class day, where it is the other way round.
+ */
+export function overlayTruewave(base: LessonPicker, overlay: TruewaveOverlay): LessonPicker {
+  const standard = listShown(base, "standard");
+  if (overlay.due.length === 0) {
+    if (overlay.later.length === 0) return showing(base, standard, undefined); // an empty list: nothing to say
+    const first = nextWeekday(earliest(overlay.later.map((item) => item.fromDate)));
+    return withLine(base, `你的真波清單從 ${monthDay(first)}${weekdayMark(first)}的教材起才會用（預計收盤後約 17:30 上架）`);
+  }
+  if (overlay.picked.length === 0) return withLine(base, NONE_PRACTISABLE);
+  const truewave = truewaveList(overlay);
+  return base.focus?.by === "teacher" ? showing(base, standard, truewave) : showing(base, truewave, standard);
+}
+
+/** The picker with its two lists swapped (「改用平常預設」／「改用我的真波清單」); unchanged when it has no other list. */
+export function swapList(picker: LessonPicker): LessonPicker {
+  const { alternative } = picker;
+  if (!alternative) return picker;
+  return showing(picker, alternative, listShown(picker, alternative.kind === "truewave" ? "standard" : "truewave"));
+}

@@ -671,6 +671,55 @@ export async function lessonPicker(
   };
 }
 
+// ── A learner's 真波股研 watch list (2026-12-06) ─────────────────────────────────────────────────────────────────
+
+/**
+ * The stocks of a learner's 真波 list a run can start on, on an open lesson day: 4-digit 上市 codes the picker offers,
+ * through the strict check (like the 當沖 list's), by code and at most MAX_RUN_CODES; with the 主角股 worked out
+ * among them as for the day's default, within FOCUS_WAIT_MS. Nothing (and no focus) on a day that is not open.
+ * `codes` are the list's codes due on `date`; only the ones that can be kept are read, a batch at a time.
+ */
+export async function truewaveChoice(
+  dir: string,
+  date: string,
+  codes: readonly string[],
+): Promise<{ codes: string[]; focus: string | null }> {
+  const day = await openDay(dir, date);
+  if (!day) return { codes: [], focus: null };
+  const { ref, core, details } = day;
+  const base = await pickerBase(dir, ref, core, details);
+  const candidates = [...new Set(codes)]
+    .filter((code) => LISTED_CODE.test(code) && base.practisable.has(code) && !knownNotToAgree(ref, code))
+    .sort(compareCodes);
+  const picked: string[] = [];
+  for (let at = 0; picked.length < MAX_RUN_CODES && at < candidates.length; at += MAX_RUN_CODES) {
+    const batch = candidates.slice(at, at + MAX_RUN_CODES);
+    const passed = await mapLimited(batch, READ_CONCURRENCY, (code) => passesStrictCheck(dir, ref, core, code));
+    for (const [index, code] of batch.entries()) if (passed[index] && picked.length < MAX_RUN_CODES) picked.push(code);
+  }
+  if (!picked.length) return { codes: [], focus: null };
+  const focus = await within(recommendedFocus(dir, ref, core, base, picked), FOCUS_WAIT_MS, null);
+  return { codes: picked, focus: focus !== null && picked.includes(focus) ? focus : null };
+}
+
+/**
+ * The 4-digit 上市 stocks of the newest open lesson day whose trades are complete, code → name: what a 真波 code is
+ * checked against when a list arrives (design decision 5). Empty when no day is open.
+ */
+export async function newestDayStocks(dir: string): Promise<ReadonlyMap<string, string>> {
+  if (!dir) return new Map();
+  const published = await fullMarketDays(dir);
+  for (const { date } of [...published].reverse()) {
+    const ref = await dayRef(dir, date, published);
+    if (!ref || !(await isOpen(dir, ref))) continue;
+    const core = await dayCore(dir, ref);
+    if (!core) continue;
+    const listed = [...core.symbols.values()].filter((symbol) => listedAndComplete(core, symbol.code));
+    return new Map(listed.map((symbol) => [symbol.code, symbol.name]));
+  }
+  return new Map();
+}
+
 /** One open day as the teacher's 「上課行情」 card shows it: the guests' default 20, each with its live 過前高 times. */
 export type LessonDayBreakouts = {
   date: string;
