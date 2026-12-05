@@ -44,8 +44,9 @@
   - 通過：連結過入場碼後網址乾淨、大廳待存提示、10/22 預設是 2330 和 3037（已選 2 檔）、改用平常預設變回 20 檔再改回來、用平常預設開局成功（20 檔）、10/21 顯示「從 10/22（四）…才會用」、收到後的大廳提示逐字相符、手機 390 和 320 收合列有「・真波」且沒有橫向捲動、訪客註冊後清單搬進帳號（2 檔）、格式不對的金鑰完全沒送到假真波、wl_+b×32 顯示「金鑰無效…」且沒存、wl_+a×32 列出 4 檔（6488 上櫃、00878 都是「本站沒有行情」，有「不知道」、「連 2 根漲停」、「51,234.56 張」）、狀態「已設定，上次同步 10/21 20:00」、帳號 10/27 選股器「清單 4 檔：2 檔本站沒有行情」。
   - 金鑰和真波的 `user`（LINE 編號）：443 個回應（90 個 API）、每頁 HTML、網址、cookie、localStorage、sessionStorage，以及 runtime 的 1,742 個檔案（資料庫、紀錄）裡都找不到。假真波只收到 2 次呼叫（一次 401、一次 200）。
   - 不通過 1 項：320×640 時「用這個計畫開始」掉到第一個畫面外（見下面 B1）。
+- 修正第 1 輪（審查意見，只改 QA 工具）：假真波改成 6488 整個 `tradable: null`、2330 整個 `latest: null`（3037、00878 保留單項 null）；desk-truewave 確認 6488 四項都寫「不知道」、2330 的收盤／漲跌幅／張數是「—」、漲停「不知道」，都不會寫「否」。假真波的呼叫只算這一輪開始之後的（開跑前先手動打一次，被排除了），貼金鑰前 0 次、停用金鑰剛好 1 次。B1、B2、B3 三個手機問題一律算「不通過」（訊息前面標 B1:／B2:／B3:），等產品修好才會通過；其他觀察是備註。重跑結果：只有 9 項 B1–B3 不通過（B3 6 項：1366、390、320 各「待存」和「存好後」兩行；B2 2 項：390、320；B1 1 項：320），其他全部通過；444 個回應（91 個 API）、1,742 個檔案都沒有金鑰和 `user`。
 - 回歸（新的 desk-server，沒帶真波設定）：desk-picker、desk-lessons、desk-pages、desk-guest、desk-coach 全部通過。
-- 紀錄：`artifacts/trading-desk-qa/truewave-logs/`（`desk-truewave.log`、`desk-truewave-results.json`、`start-button.log`、`evening.json`），截圖在 `artifacts/trading-desk-qa/truewave/` 和 `truewave-evening/`（不進 git）。
+- 紀錄：`artifacts/trading-desk-qa/truewave-logs/`（`desk-truewave.log`、`desk-truewave-results.json`、`desk-truewave-fix1.log`、`desk-truewave-fix1-results.json`、`start-button.log`、`evening.json`），截圖在 `artifacts/trading-desk-qa/truewave/`、`truewave-fix1/` 和 `truewave-evening/`（不進 git）。
 
 ## QA 找到的問題（沒有改程式，等決定）
 

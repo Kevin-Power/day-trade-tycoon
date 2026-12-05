@@ -1,12 +1,14 @@
 // A stand-in for 真波股研's watch-list endpoint (GET /api/ext/watchlist), loopback only, for desk-truewave.mjs. The
 // 200 body has the real shape truewave described on 2026-12-05 (design doc 「真波股研的回覆」): ISO UTC timestamps
 // ending in Z to the millisecond, a top-level `user` holding a LINE user id (which the app must never store, log or
-// echo), `count`, `max`, `generatedAt`, items on TWSE and OTC, `tradable` answers that may be null, a `streak` of 2
-// and a `volumeLots` with decimals. Nothing here is real market data.
+// echo), `count`, `max`, `generatedAt`, items on TWSE and OTC, a whole `tradable: null` (6488) and field-level
+// `tradable` nulls (3037, 00878), a whole `latest: null` (2330), a `streak` of 2 (3037) and a `volumeLots` with
+// decimals (00878). Nothing here is real market data.
 //   Bearer wl_ + 32 × "a" → 200 with the list; Bearer wl_ + 32 × "b" → 401 (a stopped member); anything else → 401;
 //   a method other than GET → 405; any other path → 404.
 // Every request prints one line (method, path, which key, status); a key is never printed. GET /__qa/requests answers
-// the same lines as JSON so a QA script can tell whether the app called at all.
+// every line since the server started, as JSON; a QA script notes how many there are when it starts and judges only
+// the lines after that, so calls from an earlier run never count.
 // Usage: node scripts/qa/fake-truewave.mjs <port>
 import { createServer } from "node:http";
 
@@ -28,8 +30,9 @@ const list = () => ({
     {
       code: "2330", name: "台積電", market: "TWSE", note: "法說會後看量",
       addedAt: "2026-10-20T06:12:33.456Z", addedDataDate: "2026-10-17", addedClose: 1450,
-      latest: { date: "2026-10-21", close: 1465, changePct: 1.03, volumeLots: 30123, isLimitUp: false, streak: null },
-      sinceAddedPctRaw: 1.03,
+      // No close of its own on file at truewave: the whole `latest` is null.
+      latest: null,
+      sinceAddedPctRaw: null,
       tradable: { daytradable: true, disposalActive: false, disposalUpcoming: false, hasStockFutures: true },
     },
     {
@@ -44,7 +47,8 @@ const list = () => ({
       addedAt: "2026-10-19T13:30:12.001Z", addedDataDate: "2026-10-17", addedClose: 455,
       latest: { date: "2026-10-21", close: 448.5, changePct: -1.43, volumeLots: 2140, isLimitUp: false, streak: null },
       sinceAddedPctRaw: -1.43,
-      tradable: { daytradable: true, disposalActive: false, disposalUpcoming: false, hasStockFutures: null },
+      // Nothing known about trading it: the whole `tradable` is null (3037 and 00878 carry field-level nulls).
+      tradable: null,
     },
     {
       code: "00878", name: "國泰永續高股息", market: "TWSE", note: null,
