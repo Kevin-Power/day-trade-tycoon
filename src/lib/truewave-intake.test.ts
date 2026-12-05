@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  KEPT_NOTICE,
   NOTICE_EVENT,
+  PENDING_TTL_MS,
   TRUEWAVE_CHANGED_EVENT,
   capturePendingLink,
   clearPendingLink,
+  clearsPendingLink,
+  importOutcome,
+  readNotice,
   readPendingLink,
+  saveNotice,
   strippedSearch,
   type StorageLike,
 } from "./truewave-intake.ts";
@@ -38,34 +44,101 @@ test("capture keeps the codes and strips only from and watch", () => {
   const storage = memoryStorage();
   const link = capturePendingLink("?from=truewave&watch=2330,2317,zz", storage, 1000);
   assert.deepEqual(link, { codes: ["2330", "2317"], badFormat: 1, full: false, at: 1000 });
-  assert.deepEqual(readPendingLink(storage), link);
+  assert.deepEqual(readPendingLink(storage, 1000), link);
   clearPendingLink(storage);
-  assert.equal(readPendingLink(storage), null);
+  assert.equal(readPendingLink(storage, 1000), null);
 });
 
 test("pending link survives a storage that throws", () => {
   const link = capturePendingLink("?from=truewave&watch=2330", throwing, 5);
   assert.ok(link);
-  assert.deepEqual(readPendingLink(throwing), link);
-  assert.deepEqual(readPendingLink(null), link);
+  assert.deepEqual(readPendingLink(throwing, 5), link);
+  assert.deepEqual(readPendingLink(null, 5), link);
   clearPendingLink(throwing);
-  assert.equal(readPendingLink(throwing), null);
+  assert.equal(readPendingLink(throwing, 5), null);
 });
 
 test("no capture without from=truewave", () => {
   const storage = memoryStorage();
+  clearPendingLink(null);
   assert.equal(capturePendingLink("?watch=2330", storage, 1), null);
   assert.equal(capturePendingLink("?from=other&watch=2330", storage, 1), null);
-  assert.equal(readPendingLink(storage), null);
+  assert.equal(readPendingLink(storage, 1), null);
   assert.equal(storage.data.size, 0);
 });
 
 test("a corrupt stored value reads as nothing", () => {
   const storage = memoryStorage();
+  clearPendingLink(null);
   storage.setItem("truewave-pending", "{not json");
-  assert.equal(readPendingLink(storage), null);
+  assert.equal(readPendingLink(storage, 1), null);
   storage.setItem("truewave-pending", JSON.stringify({ codes: "2330" }));
-  assert.equal(readPendingLink(storage), null);
+  assert.equal(readPendingLink(storage, 1), null);
+});
+
+test("a pending link expires 30 minutes after it was captured (shared classroom phones)", () => {
+  assert.equal(PENDING_TTL_MS, 30 * 60_000);
+  const storage = memoryStorage();
+  const at = Date.parse("2026-12-06T12:00:00Z");
+  const link = capturePendingLink("?from=truewave&watch=2330", storage, at);
+  assert.deepEqual(readPendingLink(storage, at + PENDING_TTL_MS), link);
+  assert.equal(readPendingLink(storage, at + PENDING_TTL_MS + 1), null);
+  assert.equal(storage.data.size, 0, "the stale link is removed");
+  assert.equal(readPendingLink(null, at + PENDING_TTL_MS + 1), null, "the memory copy too");
+  // A clock set back by more than the same span is no excuse to keep it either.
+  capturePendingLink("?from=truewave&watch=2330", storage, at);
+  assert.equal(readPendingLink(storage, at - PENDING_TTL_MS - 1), null);
+});
+
+test("an import reply clears the pending link only on 2xx or 400", () => {
+  for (const status of [200, 201, 204, 400]) assert.equal(clearsPendingLink(status), true, String(status));
+  for (const status of [null, 401, 403, 404, 408, 409, 413, 429, 500, 502, 503, 504]) assert.equal(clearsPendingLink(status), false, String(status));
+});
+
+test("what an import reply means for the link and the notice", () => {
+  const now = Date.parse("2026-12-05T12:00:00Z"); // Taipei 20:00, Saturday
+  const saved = importOutcome(200, { ok: true, synced: false, summary: { at: now, saved: 2, badFormat: 0, notHere: 1, full: false }, fromDate: "2026-12-05" }, now);
+  assert.deepEqual(saved, {
+    clear: true,
+    changed: true,
+    notice: { text: "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 12/07（一）收盤後約 17:30 教材上架，開局就會預設用這份清單。", until: "2026-12-07" },
+  });
+  // The date it lasts to is worked out on this device's clock, the same 09:00 rule as the server's fromDate: a phone
+  // whose clock is off (or a QA server with a pinned clock) neither keeps the notice for ever nor drops it at once.
+  const otherClock = importOutcome(200, { ok: true, synced: false, summary: { at: 0, saved: 2, badFormat: 0, notHere: 0, full: false }, fromDate: "2026-10-21" }, now);
+  assert.equal(otherClock.notice?.until, "2026-12-07");
+  assert.ok(otherClock.notice?.text.includes("預計 10/22（四）"), "the text keeps the server's date");
+  assert.deepEqual(importOutcome(200, { ok: true, synced: true, count: 65 }, now),
+    { clear: true, changed: true, notice: { text: "已從真波同步 65 檔", until: "2026-12-07" } });
+  assert.equal(KEPT_NOTICE, "真波股研暫時連不上，清單維持原樣，下次進教室會再同步");
+  assert.deepEqual(importOutcome(200, { ok: true, synced: false, kept: true }, now),
+    { clear: true, changed: true, notice: { text: KEPT_NOTICE, until: "2026-12-07" } });
+  assert.deepEqual(importOutcome(400, { ok: false, message: "資料格式不正確，請重新操作" }, now),
+    { clear: true, changed: false, notice: { text: "資料格式不正確，請重新操作", until: "2026-12-07" } });
+  assert.deepEqual(importOutcome(200, null, now),
+    { clear: true, changed: false, notice: { text: "真波清單沒有存進去，請再點一次真波股研裡的連結。", until: "2026-12-07" } });
+  // Kept for the next load: no notice, nothing changed.
+  for (const status of [null, 401, 403, 408, 429, 503])
+    assert.deepEqual(importOutcome(status, { ok: false, message: "請先登入學員帳號" }, now), { clear: false, changed: false, notice: null });
+});
+
+test("a notice is shown only to the member it was saved for, until its 預計 date has passed", () => {
+  const storage = memoryStorage();
+  saveNotice({ text: "已收到真波觀察清單 2 檔", userId: "alice", until: "2026-12-07" }, storage);
+  assert.equal(readNotice(storage, "alice", "2026-12-05"), "已收到真波觀察清單 2 檔");
+  assert.equal(readNotice(storage, "alice", "2026-12-07"), "已收到真波觀察清單 2 檔", "still shown on the day itself");
+  assert.equal(readNotice(storage, "bob", "2026-12-05"), null, "the next person on a shared phone");
+  assert.equal(readNotice(storage, null, "2026-12-05"), null, "nobody signed in");
+  assert.equal(readNotice(storage, "alice", "2026-12-05"), "已收到真波觀察清單 2 檔", "still there for alice");
+  assert.equal(readNotice(storage, "alice", "2026-12-08"), null);
+  assert.equal(storage.data.size, 0, "a passed notice is dropped");
+  // An old plain-text notice (before this change) is not shown to anyone.
+  storage.setItem("truewave-notice", "已收到真波觀察清單 2 檔");
+  assert.equal(readNotice(storage, "alice", "2026-12-05"), null);
+  // A storage that throws keeps the notice in memory, with the same rules.
+  saveNotice({ text: "已從真波同步 4 檔", userId: "alice", until: "2026-12-07" }, throwing);
+  assert.equal(readNotice(throwing, "alice", "2026-12-06"), "已從真波同步 4 檔");
+  assert.equal(readNotice(throwing, "bob", "2026-12-06"), null);
 });
 
 test("event names", () => {

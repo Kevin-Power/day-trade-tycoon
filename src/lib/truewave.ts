@@ -254,8 +254,11 @@ export function importNotice(summary: ImportSummary, fromDate: string): string {
   const skipped = summary.notHere + summary.badFormat;
   const first = nextWeekday(fromDate);
   const skippedText = skipped > 0 ? `（略過 ${skipped} 檔：本站沒有行情）` : "";
-  const base = `已收到真波觀察清單 ${summary.saved} 檔${skippedText}。預計 ${monthDay(first)}${weekdayMark(first)}收盤後約 17:30 教材上架，開局就會預設用這份清單。`;
-  return summary.full
-    ? `${base}真波清單超過 50 檔時，連結只帶最近加入的 50 檔；要完整清單，請到這裡貼上真波金鑰`
-    : base;
+  // Nothing practisable kept (only 上櫃／ETF codes): no default to promise.
+  const base = summary.saved === 0
+    ? `本站目前只有上市股票，這份清單沒有可練的股票${skippedText}`
+    : `已收到真波觀察清單 ${summary.saved} 檔${skippedText}。預計 ${monthDay(first)}${weekdayMark(first)}收盤後約 17:30 教材上架，開局就會預設用這份清單。`;
+  if (!summary.full) return base;
+  const tail = "真波清單超過 50 檔時，連結只帶最近加入的 50 檔；要完整清單，請到這裡貼上真波金鑰";
+  return summary.saved === 0 ? `${base}。${tail}` : `${base}${tail}`;
 }

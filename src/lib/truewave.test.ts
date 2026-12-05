@@ -178,3 +178,16 @@ test("importNotice says what was kept and when it can be practised", () => {
   const full = importNotice({ at: 0, saved: 50, badFormat: 0, notHere: 0, full: true }, "2026-12-05");
   assert.ok(full.endsWith("真波清單超過 50 檔時，連結只帶最近加入的 50 檔；要完整清單，請到這裡貼上真波金鑰"));
 });
+
+test("importNotice promises no default when nothing could be kept", () => {
+  assert.equal(
+    importNotice({ at: 0, saved: 0, badFormat: 1, notHere: 2, full: false }, "2026-12-05"),
+    "本站目前只有上市股票，這份清單沒有可練的股票（略過 3 檔：本站沒有行情）",
+  );
+  assert.equal(importNotice({ at: 0, saved: 0, badFormat: 0, notHere: 0, full: false }, "2026-12-05"), "本站目前只有上市股票，這份清單沒有可練的股票");
+  // A cut-off link of 50 OTC/ETF codes: the full list (by key) may still hold some listed stocks.
+  assert.equal(
+    importNotice({ at: 0, saved: 0, badFormat: 0, notHere: 50, full: true }, "2026-12-05"),
+    "本站目前只有上市股票，這份清單沒有可練的股票（略過 50 檔：本站沒有行情）。真波清單超過 50 檔時，連結只帶最近加入的 50 檔；要完整清單，請到這裡貼上真波金鑰",
+  );
+});
