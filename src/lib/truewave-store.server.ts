@@ -65,21 +65,32 @@ export async function saveLinkList(
   return toStored(rows[0]!);
 }
 
-/** Stores a list read with the member's key. `changed` looks at codes and notes only, never at updatedAt. */
+/**
+ * Stores a list read with the member's key. `changed` looks at codes and notes only, never at updatedAt.
+ * received_at moves only when the content changed or the stored list came from a link; last_import is never cleared.
+ */
 export async function saveSyncedList(sql: Sql, userId: string, remote: TruewaveRemote, now: number): Promise<{ changed: boolean }> {
-  const previous = await previousItems(sql, userId);
+  const rows = await sql<{ items: TruewaveItem[]; source: "link" | "key" }>`SELECT items, source FROM truewave_watchlists WHERE user_id = ${userId}`;
+  const previous = rows[0]?.items ?? [];
   const items = mergeFromDates(previous, remote.items, taipeiFromDate(now));
   const changed = !sameListContent(previous, remote.items);
+  const moveReceived = changed || rows[0]?.source !== "key";
   await sql`
     INSERT INTO truewave_watchlists(user_id, source, items, received_at, remote_updated_at, last_import, updated_at)
     VALUES (${userId}, 'key', ${JSON.stringify(items)}::jsonb, ${new Date(now)}, ${remote.updatedAt}, NULL, NOW())
     ON CONFLICT (user_id) DO UPDATE SET
-      source = 'key', items = EXCLUDED.items, received_at = EXCLUDED.received_at,
-      remote_updated_at = EXCLUDED.remote_updated_at, last_import = NULL, updated_at = NOW()`;
+      source = 'key', items = EXCLUDED.items,
+      received_at = CASE WHEN ${moveReceived} THEN EXCLUDED.received_at ELSE truewave_watchlists.received_at END,
+      remote_updated_at = EXCLUDED.remote_updated_at, updated_at = NOW()`;
   return { changed };
 }
 
 // ---------- key ----------
+
+/** A key that Truewave has not rejected; 'error' is only a temporary Truewave outage. */
+export function hasWorkingKey(state: KeyState | null): boolean {
+  return state !== null && state.status !== "unauthorized";
+}
 
 export async function readKeyState(sql: Sql, userId: string): Promise<KeyState | null> {
   const rows = await sql<{ status: KeyState["status"]; checked_at: Date | string | null; synced_at: Date | string | null }>`
@@ -156,8 +167,7 @@ export async function moveTruewaveList(sql: Sql, guestId: string, accountId: str
   if (!guest[0]) return;
   const account = await sql<{ received_at: Date | string }>`SELECT received_at FROM truewave_watchlists WHERE user_id = ${accountId}`;
   if (account[0]) {
-    const keyed = await sql<{ status: string }>`SELECT status FROM truewave_keys WHERE user_id = ${accountId} AND status = 'ok'`;
-    if (keyed.length > 0 || (ms(account[0].received_at) ?? 0) >= (ms(guest[0].received_at) ?? 0)) return;
+    if (hasWorkingKey(await readKeyState(sql, accountId)) || (ms(account[0].received_at) ?? 0) >= (ms(guest[0].received_at) ?? 0)) return;
     await sql`DELETE FROM truewave_watchlists WHERE user_id = ${accountId}`;
   }
   await sql`UPDATE truewave_watchlists SET user_id = ${accountId}, updated_at = NOW() WHERE user_id = ${guestId}`;

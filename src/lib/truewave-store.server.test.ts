@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PGlite } from "@electric-sql/pglite";
 import {
-  decryptKey, encryptKey, markKey, readKey, readKeyState, readTruewaveList, removeKey, saveKey, saveLinkList, saveSyncedList,
+  decryptKey, encryptKey, hasWorkingKey, markKey, moveTruewaveList, readKey, readKeyState, readTruewaveList, removeKey, saveKey, saveLinkList, saveSyncedList,
 } from "./truewave-store.server.ts";
 import type { Sql } from "./db.ts";
 import type { ImportSummary, RemoteItem, TruewaveRemote } from "./truewave.ts";
@@ -104,4 +104,54 @@ test("deleting the user deletes both rows", () => fixture(async ({ db, tx }) => 
   await db.query(`DELETE FROM "user" WHERE id = 'alice'`);
   for (const table of ["truewave_watchlists", "truewave_keys"])
     assert.equal(Number((await db.query<{ count: number }>(`SELECT count(*) FROM ${table}`)).rows[0]!.count), 0);
+}));
+
+test("a sync with unchanged content keeps received_at and last_import", () => fixture(async ({ tx }) => {
+  const first = at("2026-12-01T20:00:00+08:00");
+  const summary = { ...SUMMARY, at: first };
+  await tx((sql) => saveLinkList(sql, "alice", [name("2330"), name("2317")], summary, first));
+  const items = [remoteItem("2330"), remoteItem("2317")];
+  // the first key sync follows a link: received_at moves
+  await tx((sql) => saveSyncedList(sql, "alice", remote("2026-12-02T12:00:00Z", items), first + 3_600_000));
+  assert.equal((await tx((sql) => readTruewaveList(sql, "alice")))?.receivedAt, first + 3_600_000);
+  assert.deepEqual((await tx((sql) => readTruewaveList(sql, "alice")))?.lastImport, summary);
+  // unchanged content: received_at stays
+  assert.deepEqual(await tx((sql) => saveSyncedList(sql, "alice", remote("2026-12-03T12:00:00Z", items), first + 7_200_000)), { changed: false });
+  const kept = await tx((sql) => readTruewaveList(sql, "alice"));
+  assert.equal(kept?.receivedAt, first + 3_600_000);
+  assert.deepEqual(kept?.lastImport, summary);
+  assert.equal(kept?.remoteUpdatedAt, "2026-12-03T12:00:00Z");
+  // changed content moves it
+  await tx((sql) => saveSyncedList(sql, "alice", remote("2026-12-04T12:00:00Z", [remoteItem("2330")]), first + 10_800_000));
+  assert.equal((await tx((sql) => readTruewaveList(sql, "alice")))?.receivedAt, first + 10_800_000);
+}));
+
+test("a ciphertext byte flipped is refused", () => {
+  const blob = encryptKey("wl_" + "a".repeat(32), "secret-one");
+  const raw = Buffer.from(blob.slice(3), "base64url");
+  raw[raw.length - 1] ^= 1;
+  assert.equal(decryptKey("v1." + raw.toString("base64url"), "secret-one"), null);
+});
+
+test("hasWorkingKey is true for ok and error, false for unauthorized and none", () => {
+  assert.equal(hasWorkingKey(null), false);
+  assert.equal(hasWorkingKey({ status: "ok", checkedAt: null, syncedAt: null }), true);
+  assert.equal(hasWorkingKey({ status: "error", checkedAt: null, syncedAt: null }), true);
+  assert.equal(hasWorkingKey({ status: "unauthorized", checkedAt: null, syncedAt: null }), false);
+});
+
+test("moving a guest list: a working key keeps the account list, an unauthorized key lets the newer guest list win", () => fixture(async ({ db, tx }) => {
+  await db.query('INSERT INTO "user"(id,name,email,"emailVerified","isAnonymous") VALUES($1,$1,$2,FALSE,TRUE)', ["guest", "guest@example.invalid"]);
+  const old = at("2026-12-01T20:00:00+08:00");
+  const newer = at("2026-12-05T20:00:00+08:00");
+  await tx((sql) => saveLinkList(sql, "alice", [name("2330")], SUMMARY, old));
+  await tx((sql) => saveKey(sql, "alice", "wl_" + "x".repeat(32), "s", old));
+  await tx((sql) => saveLinkList(sql, "guest", [name("3037")], SUMMARY, newer));
+  await tx((sql) => markKey(sql, "alice", "error", old, false));
+  await tx((sql) => moveTruewaveList(sql, "guest", "alice"));
+  assert.deepEqual((await tx((sql) => readTruewaveList(sql, "alice")))?.items.map((i) => i.code), ["2330"]);
+  await tx((sql) => markKey(sql, "alice", "unauthorized", old, false));
+  await tx((sql) => moveTruewaveList(sql, "guest", "alice"));
+  assert.deepEqual((await tx((sql) => readTruewaveList(sql, "alice")))?.items.map((i) => i.code), ["3037"]);
+  assert.equal(await tx((sql) => readTruewaveList(sql, "guest")), null);
 }));
