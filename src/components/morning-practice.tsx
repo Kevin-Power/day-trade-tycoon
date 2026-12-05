@@ -106,6 +106,8 @@ import {
   previewCatalog,
   shortDate,
 } from "@/lib/lesson-choice";
+import { swapList } from "@/lib/truewave-picker";
+import { TRUEWAVE_CHANGED_EVENT } from "@/lib/truewave-intake";
 import { cn, formatTime } from "@/lib/utils";
 import { addQuickReview, hasQuickReview, quickReviews, reviewQuestions } from "@/lib/review-quick";
 import { formatPrice } from "@/lib/market/ticks";
@@ -465,6 +467,7 @@ export function MorningPractice({
     <MorningLesson
       key={`${user?.id ?? guest?.id ?? "none"}:${lessonId}`}
       guest={Boolean(guest)}
+      learnerId={user?.id ?? guest?.id ?? ""}
       coach={coach}
       fresh={fresh || (lessonId !== "" && freshLesson === lessonId)}
       lessonId={lessonId}
@@ -481,8 +484,12 @@ export function MorningPractice({
   );
 }
 
+/** The learner whose 真波股研 list this page load already synced. */
+let syncedFor = "";
+
 function MorningLesson({
   guest,
+  learnerId,
   coach,
   fresh,
   lessonId,
@@ -494,6 +501,8 @@ function MorningLesson({
   onExerciseChange,
 }: {
   guest: boolean;
+  /** The signed-in learner's id (a guest's too); empty before there is one. */
+  learnerId: string;
   coach: boolean;
   fresh: boolean;
   lessonId: string;
@@ -507,6 +516,46 @@ function MorningLesson({
 }) {
   const { data, unavailable, busy, error, notice, access, request, retry, send, refresh } =
     useMorningData(lessonId);
+  // 真波股研 list: one sync a desk load (the server asks Truewave at most once in 10 minutes), and again when a link
+  // is imported after this desk loaded (the guest is made on /morning, so the import can land late). Before a run
+  // only: a list that changed is read into the picker; during a run nothing moves.
+  const plan = useRef({ showPlan: true, lessonId });
+  useEffect(() => {
+    if (!learnerId) return;
+    let active = true;
+    // A changed list: its picker is read again, and the choices made on the old one are left behind.
+    const reread = () => {
+      setSwapped(null);
+      setChoice(null);
+      void refresh(plan.current.lessonId);
+    };
+    const sync = () => {
+      void fetch("/api/truewave", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "sync" }),
+      })
+        .then((response) => (response.ok ? (response.json() as Promise<{ ok?: boolean; changed?: boolean }>) : null))
+        .then((body) => {
+          if (active && body?.ok && body.changed && plan.current.showPlan) reread();
+        })
+        .catch(() => undefined);
+    };
+    // Once per page load and learner (the desk is mounted again for each lesson).
+    if (syncedFor !== learnerId) {
+      syncedFor = learnerId;
+      sync();
+    }
+    const afterImport = () => {
+      if (!plan.current.showPlan) return;
+      reread();
+    };
+    window.addEventListener(TRUEWAVE_CHANGED_EVENT, afterImport);
+    return () => {
+      active = false;
+      window.removeEventListener(TRUEWAVE_CHANGED_EVENT, afterImport);
+    };
+  }, [learnerId, refresh]);
   const [linkNotice, setLinkNotice] = useState<LinkNotice | null>(null);
   useEffect(() => {
     const value = readLinkNotice(document.cookie);
@@ -548,10 +597,17 @@ function MorningLesson({
   const session = data?.state;
   const sessionId = session?.id;
   const showPlan = !session || newPlan;
+  plan.current = { showPlan, lessonId: data?.catalog?.lessonId ?? lessonId };
   // A retired lesson's run: text only (no chart, no advancing or orders), it can only be finished or abandoned.
   const retired = Boolean(data?.retired && session);
   // The day's stocks and default list, for a new run (a GET's, kept while a run of that day is on screen).
-  const picker = data?.picker;
+  const dayPicker = data?.picker;
+  // 真波股研 list or the day's usual one: the learner's tap swaps the two lists of the picker for this day.
+  const [swapped, setSwapped] = useState<{ lessonId: string } | null>(null);
+  const picker = useMemo(
+    () => (dayPicker && swapped?.lessonId === dayPicker.lessonId ? swapList(dayPicker) : dayPicker),
+    [dayPicker, swapped],
+  );
   // The stocks picked for the next run: the day's default list until the learner changes it, and again for each
   // new run (list decision F).
   const [choice, setChoice] = useState<{ lessonId: string; codes: string[] } | null>(null);
@@ -1211,6 +1267,11 @@ function MorningLesson({
           onLessonChange(next, { fresh: true });
         }}
         onCodes={(codes) => setChoice({ lessonId: picker.lessonId, codes })}
+        onSwap={() => {
+          // The other list comes in as chosen: what was picked on this one is left behind.
+          setChoice(null);
+          setSwapped((value) => (value?.lessonId === picker.lessonId ? null : { lessonId: picker.lessonId }));
+        }}
       />
     ) : catalog ? (
       <div className={cn(CARD, "td-picker")} role="status">

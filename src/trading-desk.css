@@ -763,6 +763,26 @@ html:has(.trading-desk) #app {
 .trading-desk .td-picker-toggle span {
   white-space: nowrap;
 }
+/* 真波股研: the switch between the learner's list and the day's usual default, and the line saying why not. */
+.trading-desk .td-picker-swap {
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 15px;
+}
+.trading-desk .td-picker-truewave-line {
+  color: var(--td-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.trading-desk[data-layout="senior"] .td-picker-truewave-line {
+  font-size: 15px;
+}
+.trading-desk[data-layout="senior"] .td-picker-swap {
+  min-height: 48px;
+  font-size: 17px;
+}
 .trading-desk .td-picker-head {
   display: grid;
   gap: 4px;

@@ -31,6 +31,7 @@ export function LessonPicker({
   folded,
   onDate,
   onCodes,
+  onSwap,
 }: {
   picker: DayPicker;
   /** The open days as the menu shows them, newest first. */
@@ -41,6 +42,8 @@ export function LessonPicker({
   folded: boolean;
   onDate: (lessonId: string) => void;
   onCodes: (codes: string[]) => void;
+  /** Swap the shown list and the other one (the 真波股研 list and the day's usual default). */
+  onSwap: () => void;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -68,8 +71,14 @@ export function LessonPicker({
     <div className="td-picker-note">
       <p className="td-picker-note-title">{picker.note.title}</p>
       {picker.note.detail && <p className="td-picker-note-detail">{picker.note.detail}</p>}
+      {picker.truewaveLine && <p className="td-picker-truewave-line">{picker.truewaveLine}</p>}
     </div>
   );
+  const swap = picker.alternative ? (
+    <button type="button" className="td-button td-picker-swap" disabled={busy} onClick={onSwap}>
+      {picker.alternative.kind === "standard" ? "改用平常預設" : "改用我的真波清單"}
+    </button>
+  ) : null;
   // 2026-11-29 (class 12/1): the teacher's day and 主角股, said in one line that stays in view, folded or not.
   const teacherFocus = picker.focus?.by === "teacher" ? picker.focus.code : null;
   const classLine = teacherFocus ? (
@@ -107,10 +116,14 @@ export function LessonPicker({
               aria-controls={`${id}-stocks`}
               onClick={() => setOpen((value) => !value)}
             >
-              <span>股票 {codes.length} 檔</span> <span>· {open ? "收起" : "看／改"}</span>
+              <span>
+                股票 {codes.length} 檔{picker.listKind === "truewave" ? "・真波" : ""}
+              </span>{" "}
+              <span>· {open ? "收起" : "看／改"}</span>
             </button>
           </div>
           {classLine}
+          {swap}
           <div id={`${id}-stocks`} className="td-picker-more" hidden={!open}>
             {open && (
               <>
@@ -131,6 +144,7 @@ export function LessonPicker({
             <h3>股票 {codes.length} 檔</h3>
             {note}
           </div>
+          {swap}
           {editor}
         </>
       )}
