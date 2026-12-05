@@ -1,0 +1,502 @@
+// 真波股研 (Truewave) watch list, walked as a member would on a disposable desk-server runtime (design
+// docs/superpowers/specs/2026-12-05-truewave-watchlist-design.md). Start the fake truewave and the server first:
+//   node scripts/qa/fake-truewave.mjs 18942
+//   PORT_APP=18940 PORT_PROXY=18941 TRUEWAVE_API_BASE=http://127.0.0.1:18942/api/ext/watchlist \
+//     TRUEWAVE_NOW_ISO=2026-10-21T20:00:00+08:00 node scripts/qa/desk-server.mjs
+// With the clock pinned to 10/21 20:00 (Taipei) the list counts from the 10/22 lesson on (fixture days 10/21, 10/22,
+// 10/27). Fresh browsers, no injected cookie, the app port (the proxy would add the owner's session):
+//   1. /?from=truewave&watch=2330,3037,00878 → entry code → the address bar has no from/watch → the lobby says
+//      「已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號」.
+//   2. 開始今天的練習 (a guest) → 10/22 → the picker's note starts 「預設：你的真波觀察清單」 with 2330 and 3037 chosen
+//      (已選 2 檔) → 改用平常預設 → the day's usual default count → the run starts with those stocks.
+//   3. 10/21 → 「你的真波清單從 10/22（四）的教材起才會用」 (desktop; phones fold it behind 看／改, noted).
+//   4. 390 and 320 phones: the folded row says 「・真波」, nothing scrolls sideways, the start button stays on the
+//      plan's first screen; /truewave fits too.
+//   5. sign-up (the guest's list moves to the account) → /truewave → a malformed key never reaches truewave →
+//      wl_+b×32 shows 「金鑰無效，或真波會員已停用／到期」 → wl_+a×32 lists 4 stocks, 6488 and 00878 「本站沒有行情」,
+//      「不知道」 for truewave's nulls.
+//   6. No page, API response, address, cookie or browser storage holds the key or truewave's `user` (a LINE id); the
+//      runtime's files are scanned for them too.
+// Screenshots go to artifacts/trading-desk-qa/<label>/.
+// Usage: node scripts/qa/desk-truewave.mjs <label> <proxyPort> [fakeTruewavePort=18942]
+import { chromium } from "playwright";
+import { randomBytes } from "node:crypto";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const [label = "truewave", proxyPort = "18811", fakePort = "18942"] = process.argv.slice(2);
+const state = JSON.parse(
+  readFileSync(fileURLToPath(new URL(`../../artifacts/trading-desk-qa/server-${proxyPort}.json`, import.meta.url)), "utf8"),
+);
+if (!state.appBase || !state.gateCode) throw new Error("Restart desk-server.mjs: its state file has no appBase/gateCode");
+if (!state.fixture) throw new Error("desk-truewave needs the fixture market data (no MARKET_DATA_DIR)");
+const out = fileURLToPath(new URL(`../../artifacts/trading-desk-qa/${label}/`, import.meta.url));
+mkdirSync(out, { recursive: true });
+const fake = `http://127.0.0.1:${fakePort}`;
+
+const GOOD_KEY = `wl_${"a".repeat(32)}`;
+const STOPPED_KEY = `wl_${"b".repeat(32)}`;
+/** fake-truewave.mjs's top-level `user`: a LINE id the app must never store or show. */
+const FAKE_USER = "U1234567890abcdef1234567890abcdef";
+const SECRETS = { "the good key": GOOD_KEY, "the stopped key": STOPPED_KEY, "truewave's user": FAKE_USER, "a LINE id prefix": "U1234567890" };
+const LINK = "/?from=truewave&watch=2330,3037,00878";
+const PENDING = "已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號";
+const TRUEWAVE_TITLE = "預設：你的真波觀察清單";
+const LATER_LINE = "你的真波清單從 10/22（四）的教材起才會用";
+const NOTICE = "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/22（四）收盤後約 17:30 教材上架，開局就會預設用這份清單。";
+const STOPPED = "金鑰無效，或真波會員已停用／到期";
+const FORMAT = "這不是真波金鑰的格式（wl_ 開頭，共 35 字）";
+const NO_DATA = "本站沒有行情";
+
+const failures = [];
+const notes = [];
+const results = { responsesScanned: 0, apiResponsesScanned: 0 };
+const fail = (message) => failures.push(message);
+const note = (message) => notes.push(message);
+
+const truewaveCalls = async () => {
+  const response = await fetch(`${fake}/__qa/requests`);
+  if (!response.ok) throw new Error(`fake truewave answers ${response.status}`);
+  return response.json();
+};
+await truewaveCalls().catch((error) => {
+  throw new Error(`start scripts/qa/fake-truewave.mjs ${fakePort} first (${error.message})`);
+});
+
+/** Every response of the app is read for the key and truewave's user; so are request addresses. */
+function guard(page, where) {
+  page.on("request", (request) => {
+    for (const [name, secret] of Object.entries(SECRETS))
+      if (request.url().includes(secret)) fail(`${where}: ${name} in a request address ${request.url().slice(0, 80)}`);
+  });
+  page.on("response", async (response) => {
+    if (!response.url().startsWith(state.appBase)) return;
+    const type = response.headers()["content-type"] ?? "";
+    if (!/json|html|text|javascript/.test(type)) return;
+    let body;
+    try {
+      body = await response.text();
+    } catch {
+      return; // a redirect or a body the page navigated away from
+    }
+    results.responsesScanned++;
+    if (new URL(response.url()).pathname.startsWith("/api/")) results.apiResponsesScanned++;
+    for (const [name, secret] of Object.entries(SECRETS))
+      if (body.includes(secret)) fail(`${where}: ${name} in the answer of ${new URL(response.url()).pathname}`);
+  });
+}
+/** The page's own HTML, address, cookies and storage: none may hold a secret. */
+async function sweep(page, where) {
+  const held = await page.evaluate(() => {
+    const dump = (storage) => {
+      try {
+        return JSON.stringify(Object.fromEntries(Object.entries(storage)));
+      } catch {
+        return "";
+      }
+    };
+    return [document.documentElement.outerHTML, location.href, document.cookie, dump(localStorage), dump(sessionStorage)];
+  });
+  for (const [name, secret] of Object.entries(SECRETS))
+    for (const [index, text] of held.entries())
+      if (text.includes(secret)) fail(`${where}: ${name} in the page's ${["HTML", "address", "cookies", "localStorage", "sessionStorage"][index]}`);
+}
+const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const text = async (locator) => ((await locator.first().textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
+/** Waits until `read` returns something `ok` accepts; the last value either way. */
+async function until(read, ok, timeout = 15000) {
+  const deadline = Date.now() + timeout;
+  let value = await read();
+  while (!ok(value) && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    value = await read();
+  }
+  return value;
+}
+
+/** A new visitor with the truewave link: the gate, then the lobby. */
+async function arrive(page, where) {
+  await page.goto(state.appBase + LINK, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("教室入場碼", { exact: true }).fill(state.gateCode);
+  await page.getByRole("checkbox").check();
+  await page.getByRole("button", { name: "進入教室" }).click();
+  await page.getByRole("link", { name: "開始今天的練習" }).waitFor({ timeout: 20000 });
+  const url = new URL(page.url());
+  if (url.searchParams.has("from") || url.searchParams.has("watch")) fail(`${where}: the address still has the link's parameters (${url.search})`);
+  const pending = page.getByText(PENDING, { exact: true });
+  await pending.waitFor({ timeout: 8000 }).catch(() => fail(`${where}: the lobby does not say 「${PENDING}」`));
+  // Where a member finds it: the lobby is long, so its place on the page is measured (CSS px from the top).
+  const box = await pending.boundingBox().catch(() => null);
+  const height = page.viewportSize().height;
+  results[`${where}-pendingTop`] = box && Math.round(box.y);
+  if (box && box.y > height) note(`${where}: 「${PENDING}」 starts ${Math.round(box.y)}px down the lobby, below the first screen (${height}px)`);
+}
+/** The picker's date menu set to the lesson of `date` (YYYY-MM-DD), waiting for the picker of that day. */
+async function chooseDay(page, date) {
+  const menu = page.locator('select[aria-label="練習日期"]').first();
+  const label = `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
+  const options = await menu.locator("option").evaluateAll((nodes) => nodes.map((node) => ({ value: node.value, label: node.textContent })));
+  const option = options.find((item) => item.label.startsWith(label));
+  if (!option) throw new Error(`the date menu has no ${label} (${options.map((item) => item.label).join(", ")})`);
+  await menu.selectOption(option.value);
+  await until(() => menu.inputValue().catch(() => ""), (value) => value === option.value, 15000);
+  await page.waitForTimeout(800);
+  return option.value;
+}
+const pickerOf = (page, lessonId) =>
+  page.evaluate(async (id) => (await (await fetch(`/api/morning?lesson=${encodeURIComponent(id)}`, { cache: "no-store" })).json()).picker, lessonId);
+const title = (page) => text(page.locator(".td-picker-note-title"));
+const chosen = (page) => page.$$eval(".td-picker-list .td-picker-row", (rows) => rows.map((row) => row.dataset.code));
+const sameSet = (a, b) => a.length === b.length && a.every((code) => b.includes(code));
+
+const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
+
+// ── Desktop: steps 1, 2, 3, 5, 6 ────────────────────────────────────────────────────────────────────────────────────
+{
+  const where = "1366";
+  const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+  const page = await context.newPage();
+  guard(page, where);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  try {
+    await arrive(page, where);
+    await page.screenshot({ path: `${out}${where}-1-lobby-link.png`, fullPage: true });
+
+    // 2. The guest is made on /morning; the import lands after the picker's first read (ruling R2), so the note may
+    // change on screen: every title seen is kept to say how it looked.
+    await page.getByRole("link", { name: "開始今天的練習" }).click();
+    const started = Date.now();
+    await page.locator(".td-picker").first().waitFor({ timeout: 20000 });
+    const seen = [];
+    await until(
+      async () => {
+        const value = await title(page);
+        if (value && seen.at(-1) !== value) seen.push(value);
+        return value;
+      },
+      (value) => value.startsWith(TRUEWAVE_TITLE),
+      15000,
+    );
+    results.firstDayTitles = seen;
+    results.msToTruewaveTitle = Date.now() - started;
+    if (!seen.at(-1)?.startsWith(TRUEWAVE_TITLE)) fail(`${where}: the newest day's picker never showed the list (titles: ${seen.join(" → ")})`);
+    if (seen.length > 1) note(`${where}: on /morning the picker note changed on screen: ${seen.join(" → ")} (${results.msToTruewaveTitle} ms)`);
+    await page.screenshot({ path: `${out}${where}-2-picker-newest.png`, fullPage: true });
+
+    // 3. 10/21: the list counts from 10/22, so the usual default stays with the line saying when.
+    await chooseDay(page, "2026-10-21");
+    const line = page.locator(".td-picker-truewave-line");
+    await line.first().waitFor({ timeout: 10000 }).catch(() => undefined);
+    const lineText = await text(line);
+    results.line1021 = lineText;
+    if (!lineText.startsWith(LATER_LINE)) fail(`${where} 10/21: the line is 「${lineText}」, not 「${LATER_LINE}…」`);
+    if (await page.locator(".td-picker-swap").count()) fail(`${where} 10/21: a swap button shows on a day the list does not count`);
+    if ((await title(page)).startsWith(TRUEWAVE_TITLE)) fail(`${where} 10/21: the list is the default on the day it was received`);
+    await page.screenshot({ path: `${out}${where}-3-picker-1021.png`, fullPage: true });
+
+    // 2 (continued). 10/22: the list is the default, then the usual one.
+    const lesson1022 = await chooseDay(page, "2026-10-22");
+    const own = await until(() => title(page), (value) => value.startsWith(TRUEWAVE_TITLE), 10000);
+    results.title1022 = own;
+    if (!own.startsWith(TRUEWAVE_TITLE)) fail(`${where} 10/22: the note is 「${own}」`);
+    const count = await text(page.locator(".td-picker-count"));
+    const codes = await chosen(page);
+    results.chosen1022 = { count, codes };
+    if (count !== "已選 2 檔") fail(`${where} 10/22: 「${count}」, not 已選 2 檔`);
+    if (!sameSet(codes, ["2330", "3037"])) fail(`${where} 10/22: chosen ${codes.join(",")}, not 2330,3037`);
+    const server = await pickerOf(page, lesson1022);
+    const usual = server?.alternative;
+    if (server?.listKind !== "truewave" || usual?.kind !== "standard") fail(`${where} 10/22: the server's picker has listKind ${server?.listKind}, alternative ${usual?.kind}`);
+    await page.screenshot({ path: `${out}${where}-4-picker-1022-truewave.png`, fullPage: true });
+
+    await page.getByRole("button", { name: "改用平常預設" }).click();
+    const back = await until(() => text(page.locator(".td-picker-count")), (value) => value === `已選 ${usual?.defaults.length} 檔`, 5000);
+    results.standard1022 = { count: back, title: await title(page), expected: usual?.defaults.length, expectedTitle: usual?.note.title };
+    if (back !== `已選 ${usual?.defaults.length} 檔`) fail(`${where} 10/22 改用平常預設: 「${back}」, the usual default has ${usual?.defaults.length}`);
+    if ((await title(page)) !== usual?.note.title) fail(`${where} 10/22 改用平常預設: the note is 「${await title(page)}」, not 「${usual?.note.title}」`);
+    if (!sameSet(await chosen(page), usual?.defaults ?? [])) fail(`${where} 10/22 改用平常預設: the chosen stocks are not the usual default`);
+    if (!(await page.getByRole("button", { name: "改用我的真波清單" }).isVisible())) fail(`${where} 10/22: no 改用我的真波清單 after the swap`);
+    await page.screenshot({ path: `${out}${where}-5-picker-1022-usual.png`, fullPage: true });
+
+    await page.getByRole("button", { name: "用這個計畫開始" }).click();
+    const run = await until(
+      () => page.evaluate(async (id) => (await (await fetch(`/api/morning?lesson=${encodeURIComponent(id)}`, { cache: "no-store" })).json()).state, lesson1022).catch(() => null),
+      (value) => Boolean(value && value.cursor >= 1),
+      20000,
+    );
+    results.run = run ? { lessonId: run.lessonId, cursor: run.cursor, codes: run.codes?.length } : null;
+    if (!(run && run.cursor >= 1)) fail(`${where}: the run did not start (cursor ${run?.cursor})`);
+    else if (!sameSet(run.codes ?? [], usual?.defaults ?? [])) fail(`${where}: the run holds ${run.codes?.length} stocks, not the usual ${usual?.defaults.length}`);
+    await page.locator('main canvas[role="img"]').first().waitFor({ timeout: 10000 }).catch(() => fail(`${where}: no chart after the start`));
+    await page.screenshot({ path: `${out}${where}-6-run.png` });
+
+    // After the import: the lobby's notice and card.
+    await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+    const notice = page.getByRole("complementary", { name: "真波清單提示" });
+    await notice.waitFor({ timeout: 10000 }).catch(() => undefined);
+    const noticeText = await text(notice.locator("a"));
+    results.notice = noticeText;
+    if (noticeText !== NOTICE) fail(`${where}: the lobby notice is 「${noticeText}」`);
+    const card = await text(page.getByRole("complementary", { name: "真波股研觀察清單" }));
+    results.lobbyCard = card;
+    if (!card.includes("真波股研觀察清單 2 檔")) fail(`${where}: the lobby card says 「${card}」`);
+    if (await page.getByText(PENDING).count()) fail(`${where}: the 「not saved yet」 line stays after the import`);
+    await page.screenshot({ path: `${out}${where}-7-lobby-after.png`, fullPage: true });
+
+    // The guest's /truewave: the link's two stocks, no key box.
+    await page.goto(state.appBase + "/truewave", { waitUntil: "domcontentloaded" });
+    await page.locator("li.academy-card").first().waitFor({ timeout: 15000 });
+    const guestCards = await page.locator("li.academy-card").allTextContents();
+    results.guestPage = guestCards.map((card) => card.replace(/\s+/g, " ").slice(0, 40));
+    if (guestCards.length !== 2) fail(`${where}: the guest's /truewave lists ${guestCards.length} stocks, not 2`);
+    if (!guestCards.every((card) => card.includes("10/22 起可練"))) fail(`${where}: the guest's stocks do not all say 10/22 起可練`);
+    if (!(await page.getByText("註冊學員帳號後才能設定金鑰").isVisible())) fail(`${where}: the guest's /truewave does not say a key needs an account`);
+    const signUpLinks = await page.locator('a[href*="mode=up"]').count();
+    results.guestPageSignUpLinks = signUpLinks;
+    if (!signUpLinks) note(`${where}: the guest's /truewave says a key needs an account but has no link to sign up (deferred Task 8 minor)`);
+    await sweep(page, `${where} guest /truewave`);
+    await page.screenshot({ path: `${out}${where}-8-truewave-guest.png`, fullPage: true });
+
+    // 5. Sign up (test values made here, never printed), as the 申請帳號 links do.
+    const email = `qa-truewave-${randomBytes(4).toString("hex")}@example.invalid`;
+    await page.goto(state.appBase + "/login?mode=up&next=%2Ftruewave", { waitUntil: "domcontentloaded" });
+    await page.locator("#learner-name").fill("真波驗收");
+    await page.locator("#learner-email").fill(email);
+    await page.locator("#learner-password").fill(randomBytes(18).toString("base64url"));
+    await page.getByRole("button", { name: "建立帳號，繼續下一步" }).click();
+    await page.getByRole("checkbox").check({ timeout: 20000 });
+    await page.getByRole("button", { name: "儲存資料，進入教室" }).click();
+    await page.waitForURL((url) => url.pathname === "/truewave", { timeout: 20000 });
+    await page.locator("li.academy-card").first().waitFor({ timeout: 15000 }).catch(() => undefined);
+    const moved = await page.locator("li.academy-card").count();
+    results.afterSignUp = moved;
+    if (moved !== 2) fail(`${where}: after sign-up /truewave lists ${moved} stocks, not the guest's 2`);
+    const keyBox = page.locator("#truewave-key");
+    if (!(await keyBox.isVisible())) throw new Error("no key box for the new account");
+    if ((await keyBox.getAttribute("type")) !== "password" || (await keyBox.getAttribute("autocomplete")) !== "off")
+      fail(`${where}: the key box is type=${await keyBox.getAttribute("type")} autocomplete=${await keyBox.getAttribute("autocomplete")}`);
+    await page.screenshot({ path: `${out}${where}-9-truewave-account.png`, fullPage: true });
+
+    const save = page.getByRole("button", { name: "儲存並測試" });
+    const alert = page.locator('section[aria-label="真波金鑰"] [role="alert"]');
+    // A malformed key is refused here and never sent to truewave.
+    const callsBefore = (await truewaveCalls()).length;
+    await keyBox.fill("not-a-truewave-key");
+    await save.click();
+    await alert.filter({ hasText: FORMAT }).waitFor({ timeout: 10000 }).catch(async () => fail(`${where}: a malformed key shows 「${await text(alert)}」`));
+    if ((await truewaveCalls()).length !== callsBefore) fail(`${where}: a malformed key reached truewave`);
+
+    await keyBox.fill(STOPPED_KEY);
+    await save.click();
+    await alert.filter({ hasText: STOPPED }).waitFor({ timeout: 15000 }).catch(async () => fail(`${where}: wl_+b×32 shows 「${await text(alert)}」`));
+    if ((await keyBox.inputValue()) !== "") fail(`${where}: the key box keeps the key after 儲存並測試`);
+    if (await page.locator('section[aria-label="真波金鑰"]').getByRole("button", { name: "移除金鑰" }).count())
+      fail(`${where}: a refused key was stored (移除金鑰 shows)`);
+    await sweep(page, `${where} stopped key`);
+    await page.screenshot({ path: `${out}${where}-10-key-stopped.png`, fullPage: true });
+
+    await keyBox.fill(GOOD_KEY);
+    await save.click();
+    await page.getByText("已儲存，同步了 4 檔").waitFor({ timeout: 15000 }).catch(async () => fail(`${where}: wl_+a×32 shows 「${await text(alert)}」`));
+    await until(() => page.locator("li.academy-card").count(), (value) => value === 4, 10000);
+    const cards = {};
+    for (const card of await page.locator("li.academy-card").all()) {
+      const content = ((await card.textContent()) ?? "").replace(/\s+/g, " ");
+      cards[content.trim().split(" ")[0]] = content;
+    }
+    results.keyedCards = Object.fromEntries(Object.entries(cards).map(([code, content]) => [code, content.slice(0, 60)]));
+    if (Object.keys(cards).length !== 4) fail(`${where}: the keyed list has ${Object.keys(cards).length} stocks, not 4`);
+    for (const code of ["6488", "00878"]) if (!cards[code]?.includes(NO_DATA)) fail(`${where}: ${code} does not say ${NO_DATA}`);
+    for (const code of ["2330", "3037"]) if (!cards[code]?.includes("10/22 起可練")) fail(`${where}: ${code} does not say 10/22 起可練`);
+    if (!Object.values(cards).some((content) => content.includes("不知道"))) fail(`${where}: no 「不知道」 for truewave's nulls`);
+    if (!cards["3037"]?.includes("連 2 根漲停")) fail(`${where}: 3037 does not say 連 2 根漲停`);
+    if (!cards["00878"]?.includes("51,234.56 張")) fail(`${where}: 00878's lots are not 51,234.56 張`);
+    if (!cards["6488"]?.includes("上櫃")) fail(`${where}: 6488 is not marked 上櫃`);
+    const status = await text(page.locator('section[aria-label="真波金鑰"] p[role="status"]'));
+    results.keyStatus = status;
+    if (status !== "已設定，上次同步 10/21 20:00") fail(`${where}: the key status is 「${status}」`);
+    const source = await text(page.getByRole("region", { name: "清單來源" }));
+    results.source = source;
+    if (!source.startsWith("資料來源：真波股研（10/21 收盤後）")) fail(`${where}: the header is 「${source}」`);
+    if (source.includes("收到 3 檔")) note(`${where}: over the keyed list of 4 the header still says the link's 「收到 3 檔，略過 1 檔」 (ruling R6 keeps last_import)`);
+    if (Object.values(cards).some((content) => content.includes("市場不明"))) fail(`${where}: a keyed stock says 市場不明`);
+    if (guestCards.some((card) => card.includes("市場不明"))) note(`${where}: link-only stocks (2330 台積電) say 「市場不明」 on /truewave (link items carry no market, Task 2 minor)`);
+    if ((await keyBox.inputValue()) !== "") fail(`${where}: the key box keeps the good key`);
+    await sweep(page, `${where} keyed /truewave`);
+    await page.screenshot({ path: `${out}${where}-11-key-ok.png`, fullPage: true });
+
+    // The keyed list on phone widths, and the account's lobby.
+    for (const [width, height] of [[390, 844], [320, 640]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      const sideways = await overflow(page);
+      if (sideways > 0) fail(`${width}: the keyed /truewave scrolls sideways by ${sideways}px`);
+      await page.screenshot({ path: `${out}${width}-12-truewave-keyed.png`, fullPage: true });
+    }
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+    await page.getByRole("complementary", { name: "真波股研觀察清單" }).waitFor({ timeout: 10000 }).catch(() => fail(`${where}: the account's lobby has no truewave card`));
+    results.accountLobbyCard = await text(page.getByRole("complementary", { name: "真波股研觀察清單" }));
+    await sweep(page, `${where} account lobby`);
+    await page.screenshot({ path: `${out}${where}-13-lobby-account.png`, fullPage: true });
+
+    // The account's picker on 10/27 (its guest run of 10/22 moved with it and is still open): the four keyed stocks,
+    // the two with data chosen, the other two counted as 本站沒有行情.
+    const lessons = await page.evaluate(async () => (await (await fetch("/api/morning", { cache: "no-store" })).json()).lessons ?? []);
+    const lesson1027 = lessons.find((lesson) => lesson.date === "2026-10-27")?.lessonId;
+    await page.goto(state.appBase + `/morning?lesson=${lesson1027}`, { waitUntil: "domcontentloaded" });
+    await page.locator(".td-picker").first().waitFor({ timeout: 20000 }).catch(() => undefined);
+    const keyedTitle = await until(() => title(page), (value) => value.startsWith(TRUEWAVE_TITLE), 10000);
+    const detail = await text(page.locator(".td-picker-note-detail"));
+    results.keyedPicker = { title: keyedTitle, detail, chosen: await chosen(page) };
+    if (keyedTitle !== "預設：你的真波觀察清單（10/21 收到，2 檔）") fail(`${where}: the account's 10/27 picker reads 「${keyedTitle}」`);
+    if (detail !== "清單 4 檔：2 檔本站沒有行情") fail(`${where}: the account's 10/27 picker detail is 「${detail}」`);
+    if (!sameSet(await chosen(page), ["2330", "3037"])) fail(`${where}: the account's 10/27 picker chose ${(await chosen(page)).join(",")}`);
+    await sweep(page, `${where} account picker`);
+    await page.screenshot({ path: `${out}${where}-14-picker-account.png`, fullPage: true });
+  } catch (error) {
+    fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
+  }
+  if (errors.length) fail(`${where}: page errors: ${errors.slice(0, 3).join(" | ")}`);
+  await context.close();
+}
+
+// ── Phones: steps 1, 3 and 4 ────────────────────────────────────────────────────────────────────────────────────────
+const IPHONE_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, { name: "320", width: 320, height: 640, iphone: false }]) {
+  const where = viewport.name;
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+    ...(viewport.iphone ? { userAgent: IPHONE_UA } : {}),
+  });
+  const page = await context.newPage();
+  guard(page, where);
+  try {
+    await arrive(page, where);
+    if ((await overflow(page)) > 0) fail(`${where}: the lobby scrolls sideways`);
+    await page.screenshot({ path: `${out}${where}-1-lobby-first-screen.png` });
+    await page.getByText(PENDING, { exact: true }).scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.screenshot({ path: `${out}${where}-1-lobby-link.png` });
+    await page.evaluate(() => scrollTo(0, 0));
+
+    await page.getByRole("link", { name: "開始今天的練習" }).click();
+    const toggle = page.locator(".td-picker-toggle");
+    await toggle.first().waitFor({ timeout: 20000 });
+    const folded = await until(() => text(toggle), (value) => value.includes("・真波"), 15000);
+    results[`${where}-newest`] = folded;
+    if (!folded.includes("・真波")) fail(`${where}: the folded row reads 「${folded}」, no ・真波`);
+    const swap = page.getByRole("button", { name: "改用平常預設" });
+    if (!(await swap.isVisible())) fail(`${where}: no 改用平常預設 on the folded picker`);
+    // desk-guest's rule: on phones the start button is on the plan's first screen (one tap from the lobby to 09:00).
+    // The tab dock covers the bottom of the screen, so where it starts is kept too.
+    const startButton = page.getByRole("button", { name: "用這個計畫開始" });
+    const box = await startButton.boundingBox();
+    const dock = await page.locator("nav.td-dock").first().boundingBox().catch(() => null);
+    results[`${where}-start`] = { bottom: box && Math.round(box.y + box.height), dockTop: dock && Math.round(dock.y), screen: viewport.height };
+    if (!box || box.y + box.height > viewport.height) fail(`${where}: the start button is below the plan's first screen (bottom ${box && Math.round(box.y + box.height)}px of ${viewport.height})`);
+    else if (dock && box.y + box.height > dock.y) note(`${where}: the start button's bottom (${Math.round(box.y + box.height)}px) is under the tab dock (from ${Math.round(dock.y)}px)`);
+    const swapBox = await swap.boundingBox();
+    if (swapBox && swapBox.height < 44) fail(`${where}: 改用平常預設 is ${Math.round(swapBox.height)}px tall, under 44px`);
+    if ((await overflow(page)) > 0) fail(`${where}: the plan scrolls sideways by ${await overflow(page)}px`);
+    await page.screenshot({ path: `${out}${where}-2-picker-folded.png` });
+
+    // 10/21 on a phone: the usual default; the line sits behind 看／改.
+    await chooseDay(page, "2026-10-21");
+    const plain = await text(toggle);
+    if (plain.includes("・真波")) fail(`${where} 10/21: the folded row says ・真波 on the day the list does not count`);
+    const lineShown = await page.locator(".td-picker-truewave-line").first().isVisible().catch(() => false);
+    results[`${where}-1021-lineFolded`] = lineShown;
+    if (!lineShown) note(`${where} 10/21: folded, the row reads 「${plain}」 and 「${LATER_LINE}」 shows only after 看／改`);
+    await page.screenshot({ path: `${out}${where}-3-picker-1021-folded.png` });
+    await toggle.first().click();
+    const lineBox = page.locator(".td-picker-truewave-line").first();
+    const line = await text(lineBox);
+    if (!line.startsWith(LATER_LINE)) fail(`${where} 10/21 看／改: the line is 「${line}」`);
+    if ((await overflow(page)) > 0) fail(`${where} 10/21 看／改: scrolls sideways`);
+    await lineBox.scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.screenshot({ path: `${out}${where}-4-picker-1021-open.png` });
+
+    await chooseDay(page, "2026-10-22");
+    const again = await until(() => text(toggle), (value) => value.includes("・真波"), 10000);
+    if (!again.includes("・真波")) fail(`${where} 10/22: the folded row reads 「${again}」`);
+    if ((await toggle.first().getAttribute("aria-expanded")) !== "true") await toggle.first().click();
+    if ((await overflow(page)) > 0) fail(`${where} 10/22 看／改: scrolls sideways`);
+    await page.locator(".td-picker-note").first().scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.screenshot({ path: `${out}${where}-5-picker-1022-open.png` });
+
+    // The guest's /truewave on a phone.
+    await page.goto(state.appBase + "/truewave", { waitUntil: "domcontentloaded" });
+    await page.locator("li.academy-card").first().waitFor({ timeout: 15000 });
+    if ((await overflow(page)) > 0) fail(`${where}: the guest's /truewave scrolls sideways`);
+    await sweep(page, `${where} guest /truewave`);
+    await page.screenshot({ path: `${out}${where}-6-truewave-guest.png` });
+
+    // Back in the lobby after the import: the notice, where it sits and how big its 關閉 is.
+    await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+    const notice = page.getByRole("complementary", { name: "真波清單提示" });
+    await notice.waitFor({ timeout: 10000 }).catch(() => fail(`${where}: no truewave notice in the lobby after the import`));
+    const noticeBox = await notice.boundingBox().catch(() => null);
+    const close = await notice.getByRole("button", { name: "關閉" }).boundingBox().catch(() => null);
+    results[`${where}-lobbyNotice`] = { top: noticeBox && Math.round(noticeBox.y), closeHeight: close && Math.round(close.height) };
+    if (noticeBox && noticeBox.y > viewport.height) note(`${where}: after the import the lobby's truewave notice starts ${Math.round(noticeBox.y)}px down (screen ${viewport.height}px)`);
+    if (close && close.height < 44) note(`${where}: the notice's 關閉 is ${Math.round(close.height)}px tall (phones want 44px)`);
+    if ((await overflow(page)) > 0) fail(`${where}: the lobby scrolls sideways after the import`);
+    await notice.scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.screenshot({ path: `${out}${where}-7-lobby-notice.png` });
+  } catch (error) {
+    fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
+  }
+  await context.close();
+}
+await browser.close();
+
+// truewave saw: no call before a key, one 401 for the stopped key, at least one 200 for the good key, nothing else.
+const all = await truewaveCalls();
+results.truewaveCalls = all.map((line) => line.replace(/^\S+ /, ""));
+// Only the list endpoint counts; a stray probe of another path on the port (seen once: GET /api/health) is noted.
+const calls = all.filter((line) => line.includes(" /api/ext/watchlist "));
+if (calls.length !== all.length) note(`the fake truewave port also got: ${all.filter((line) => !calls.includes(line)).map((line) => line.replace(/^\S+ /, "")).join(" | ")}`);
+if (!calls.some((line) => line.includes("stopped-key -> 401"))) fail("truewave never got the stopped key");
+if (!calls.some((line) => line.includes("good-key -> 200"))) fail("truewave never got the good key");
+if (calls.some((line) => /other-key|no-key/.test(line))) fail(`truewave got a call without a well-formed key: ${calls.filter((line) => /other-key|no-key/.test(line)).join(" | ")}`);
+
+// 6 (files). The runtime (database, logs) never holds the key in clear or truewave's user.
+const needles = Object.entries(SECRETS).map(([name, secret]) => [name, Buffer.from(secret)]);
+let scanned = 0;
+let unreadable = 0;
+const walk = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) walk(path);
+    else if (entry.isFile() && statSync(path).size < 256 * 1024 * 1024) {
+      let bytes;
+      try {
+        bytes = readFileSync(path);
+      } catch {
+        unreadable++;
+        continue;
+      }
+      scanned++;
+      for (const [name, needle] of needles) if (bytes.includes(needle)) fail(`runtime file ${path.slice(state.runtime.length)} holds ${name}`);
+    }
+  }
+};
+walk(state.runtime);
+results.runtimeFiles = { scanned, unreadable };
+
+writeFileSync(`${out}truewave.json`, JSON.stringify({ failures, notes, results }, null, 1));
+for (const line of notes) console.log("note:", line);
+console.log(`scanned ${results.responsesScanned} responses (${results.apiResponsesScanned} API), ${scanned} runtime files`);
+if (failures.length) {
+  console.log("FAILURES:\n" + failures.join("\n"));
+  process.exit(1);
+}
+console.log("truewave: all checks passed");
