@@ -6,9 +6,9 @@
 //      before's file (the newest days/<date> before the lesson, symbols/<code>.json.gz) gunzipped, its highest h and
 //      lowest l, the 1.382 formula and the TWSE ticks, all in this script's own code (none when the day before has no
 //      file or no trade minute for the stock: then the catalog must have none either).
-//   2. the 江波圖 draws them (the canvas's data-levels: 「上關 1250」…): 江波 (±10%) and 放大 leave out a gate beyond
-//      ±10% of the previous close, K線 draws all three; each view's scale (data-band) is its own: 0.1 on 江波, none on
-//      K線, and on 放大 the smallest ±1/2/3/5/10% holding nine tenths of the revealed highs and lows, the holding's
+//   2. the 江波圖 draws them (the canvas's data-levels: 「上關 1250」…): 江波 (±10%), 放大 and K線 all leave out a gate
+//      beyond ±10% of the previous close (rulings G1, G2 revised 2026-12-06); each view's scale (data-band) is its
+//      own: 0.1 on 江波, none on K線, and on 放大 the smallest ±1/2/3/5/10% holding nine tenths of the revealed highs and lows, the holding's
 //      levels and the gates it draws (so a gate left out does not widen it).
 //   3. the gate colour is more than SAME_COLOUR apart on one channel from 前高's amber, 昨's gold, the up and down
 //      colours, 成本's blue, 均 and both EMAs, and reads on the chart's ground (contrast at least 4.5:1).
@@ -16,7 +16,7 @@
 //      one of the chart's own colours (desk-sharpness's rule), at 2x and, in browsers at Chrome's genuine factor, 1.5x,
 //      1.25x and 1x.
 //   5. no page error. Screenshots of 1440×900, 390×844 and 320×640, each in the system's light and dark scheme, on
-//      江波 and 放大 (and K線 at 1440), go to artifacts/trading-desk-qa/<label>/.
+//      江波 and 放大 (and K線 at 1440 and 390), go to artifacts/trading-desk-qa/<label>/.
 //   6. with another day (the fixture's 10/21, whose day before, 10/14, has only 12 stocks): in a run of its default
 //      list exactly the stocks with a file on the day before carry gates; on the desk a stock without one draws no gate
 //      on 江波, 放大 or K線 and its chart's name says none, with no page error.
@@ -146,7 +146,8 @@ if (JSON.stringify(symbol.gates ?? null) !== JSON.stringify(own.gates))
 const gates = own.gates;
 const all = gates ? GATE_LABELS.map((name, at) => ({ name, price: [gates.upper, gates.middle, gates.lower][at] })).filter((gate) => gate.price > 0) : [];
 const within = all.filter((gate) => gate.price <= previous * (1 + BAND) && gate.price >= previous * (1 - BAND));
-const expected = { 江波: within, 放大: within, K線: all };
+// K線 too leaves out a gate beyond ±10% (ruling G2 revised 2026-12-06): it would stretch the price range past the day.
+const expected = { 江波: within, 放大: within, K線: within };
 results.expected = Object.fromEntries(Object.entries(expected).map(([mode, list]) => [mode, list.map((gate) => `${gate.name} ${printed(gate.price)}`)]));
 results.beyondBand = all.filter((gate) => !within.includes(gate)).map((gate) => `${gate.name} ${printed(gate.price)}`);
 // 放大's scale, this script's own rule: the revealed highs and lows, the holding's levels and the gates drawn.
@@ -326,7 +327,7 @@ async function gateRowsSoft(page, png, palette, gate, x0f, x1f) {
 
 const sizes = [
   { tag: "1440", width: 1440, height: 900, dpr: 2, phone: false, modes: ["江波", "放大", "K線"] },
-  { tag: "390", width: 390, height: 844, dpr: 3, phone: true, modes: ["放大", "江波"] },
+  { tag: "390", width: 390, height: 844, dpr: 3, phone: true, modes: ["放大", "江波", "K線"] },
   { tag: "320", width: 320, height: 640, dpr: 2, phone: true, modes: ["放大", "江波"] },
 ];
 results.views = {};

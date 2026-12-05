@@ -2134,10 +2134,11 @@ function MorningChart({
     .map((fill) => ({ t: fill.t, p: fill.price, side: fill.side }));
   // A holding: its 成本 as a solid accent line, its 停利／停損觸價單 (up and down colours) as dashed ones.
   const held = session?.positions.find((position) => position.code === symbol.code && position.shares > 0);
-  // 三關價 (2026-12-06), from the day before's high and low: on 江波 (±10% and 放大) a gate beyond the day's ±10% is left
-  // out, as the day cannot reach it and 放大 stops at ±10% (it would sit off the chart and force every minute onto
-  // ±10%); K線 keeps all three, its price range grows to hold them. 放大 counts the gates it draws.
-  const gates = gateLevels(symbol.gates, symbol.previousClose, candles ? undefined : JIANGBO_BAND);
+  // 三關價 (2026-12-06), from the day before's high and low: on every view (江波 ±10%, 放大 and K線) a gate beyond the
+  // day's ±10% is left out, as the day cannot reach it: 放大 stops at ±10% (it would sit off the chart and force every
+  // minute onto ±10%), and on K線 it would stretch the price range past any price the day can trade (ruling G2
+  // revised). 放大 counts the gates it draws.
+  const gates = gateLevels(symbol.gates, symbol.previousClose, JIANGBO_BAND);
   const levels = [...holdingLevels(held), ...gates];
   const band = candles
     ? undefined
