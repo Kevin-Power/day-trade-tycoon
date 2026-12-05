@@ -99,28 +99,33 @@ test("a class day keeps the teacher's list and offers truewave as the alternativ
 test("nothing due adds only the line", () => {
   const base = basePicker(undefined, "2026-12-04");
   const line = "你的真波清單從 12/07（一）的教材起才會用（預計收盤後約 17:30 上架）";
+  // Folded phones show one short line in place of the long one (B2), so the start button keeps its place (B1).
+  const short = "你的真波清單 12/07（一）起才會用";
   const one = { due: [], picked: [], focus: null, total: 1, later: [{ code: "2454", fromDate: "2026-12-05" }] };
-  assert.deepEqual(overlayTruewave(base, overlayOf(one)), { ...base, truewaveLine: line });
+  assert.deepEqual(overlayTruewave(base, overlayOf(one)), { ...base, truewaveLine: line, truewaveShort: short });
   // Codes received on different days: the list starts to count with the earliest of them.
   const two = { ...one, total: 2, later: [{ code: "3029", fromDate: "2026-12-09" }, { code: "2454", fromDate: "2026-12-05" }] };
   assert.equal(overlayTruewave(base, overlayOf(two)).truewaveLine, line);
+  assert.equal(overlayTruewave(base, overlayOf(two)).truewaveShort, short);
 });
 
 test("due but none practisable", () => {
   const base = basePicker();
   const picker = overlayTruewave(base, overlayOf({ due: ["6488", "00878"], picked: [], focus: null, total: 2 }));
-  assert.deepEqual(picker, { ...base, truewaveLine: "你的真波清單這天沒有本站有行情的股票" });
+  const none = "你的真波清單這天沒有本站有行情的股票";
+  assert.deepEqual(picker, { ...base, truewaveLine: none, truewaveShort: none });
   // The same on a class day.
   const teacher = basePicker({ code: "2317", by: "teacher" });
   assert.deepEqual(overlayTruewave(teacher, overlayOf({ due: ["6488"], picked: [], focus: null, total: 1 })),
-    { ...teacher, truewaveLine: "你的真波清單這天沒有本站有行情的股票" });
+    { ...teacher, truewaveLine: none, truewaveShort: none });
   // Some codes still to come (R10): the line names the first lesson they count on, the earliest of them.
   const later = [{ code: "2881", fromDate: "2026-12-09" }, { code: "2603", fromDate: "2026-12-07" }];
   const toCome = "你的真波清單從 12/08（二）的教材起才會用（預計收盤後約 17:30 上架）";
+  const toComeShort = "你的真波清單 12/08（二）起才會用";
   assert.deepEqual(overlayTruewave(base, overlayOf({ due: ["6488"], picked: [], focus: null, total: 3, later })),
-    { ...base, truewaveLine: toCome });
+    { ...base, truewaveLine: toCome, truewaveShort: toComeShort });
   assert.deepEqual(overlayTruewave(teacher, overlayOf({ due: ["6488"], picked: [], focus: null, total: 3, later })),
-    { ...teacher, truewaveLine: toCome });
+    { ...teacher, truewaveLine: toCome, truewaveShort: toComeShort });
 });
 
 test("overlay never changes the shared picker", () => {

@@ -232,6 +232,7 @@ test("a member's GET shows their truewave list from the day after it arrived", (
     assert.deepEqual(before.picker, {
       ...(await read("bob", OTHER)).picker!,
       truewaveLine: "你的真波清單從 10/28（三）的教材起才會用（預計收盤後約 17:30 上架）",
+      truewaveShort: "你的真波清單 10/28（三）起才會用",
     });
     assert.equal(before.picker!.listKind, undefined);
 

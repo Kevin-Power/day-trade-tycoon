@@ -74,6 +74,9 @@ export function LessonPicker({
       {picker.truewaveLine && <p className="td-picker-truewave-line">{picker.truewaveLine}</p>}
     </div>
   );
+  // 2026-12-06 (真波股研): folded, the reason the member's list is not used stays in view in one short line (B2); the
+  // full line is in the note behind 看／改.
+  const truewaveShort = picker.truewaveShort ? <p className="td-picker-truewave-short">{picker.truewaveShort}</p> : null;
   const swap = picker.alternative ? (
     <button type="button" className="td-button td-picker-swap" disabled={busy} onClick={onSwap}>
       {picker.alternative.kind === "standard" ? "改用平常預設" : "改用我的真波清單"}
@@ -123,11 +126,14 @@ export function LessonPicker({
             </button>
           </div>
           {classLine}
-          {swap}
+          {!open && truewaveShort}
+          {/* The swap waits behind 看／改 (the row already says 「・真波」), so small phones keep the start button on
+              the plan's first screen (B1). */}
           <div id={`${id}-stocks`} className="td-picker-more" hidden={!open}>
             {open && (
               <>
                 {note}
+                {swap}
                 {editor}
               </>
             )}

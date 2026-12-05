@@ -48,9 +48,12 @@ function showing(picker: LessonPicker, primary: PickerList, alternative: PickerL
   return out;
 }
 
-/** The picker as it was, its lists copied, with the line saying why the watch list is not used. */
-function withLine(base: LessonPicker, line: string): LessonPicker {
-  return { ...showing(base, listShown(base, "standard"), undefined), truewaveLine: line };
+/**
+ * The picker as it was, its lists copied, with the line saying why the watch list is not used, and its one-line
+ * form for folded phones (in view without 看／改, short enough to keep the start button on the first screen).
+ */
+function withLine(base: LessonPicker, line: string, short: string): LessonPicker {
+  return { ...showing(base, listShown(base, "standard"), undefined), truewaveLine: line, truewaveShort: short };
 }
 
 const earliest = (dates: readonly string[]): string => dates.reduce((a, b) => (b < a ? b : a));
@@ -90,10 +93,11 @@ export function overlayTruewave(base: LessonPicker, overlay: TruewaveOverlay): L
   if (overlay.picked.length === 0) {
     if (overlay.later.length > 0) {
       const first = nextWeekday(earliest(overlay.later.map((item) => item.fromDate)));
-      return withLine(base, `你的真波清單從 ${monthDay(first)}${weekdayMark(first)}的教材起才會用（預計收盤後約 17:30 上架）`);
+      const day = `${monthDay(first)}${weekdayMark(first)}`;
+      return withLine(base, `你的真波清單從 ${day}的教材起才會用（預計收盤後約 17:30 上架）`, `你的真波清單 ${day}起才會用`);
     }
     // An empty list has nothing to say.
-    return overlay.due.length > 0 ? withLine(base, NONE_PRACTISABLE) : showing(base, standard, undefined);
+    return overlay.due.length > 0 ? withLine(base, NONE_PRACTISABLE, NONE_PRACTISABLE) : showing(base, standard, undefined);
   }
   const truewave = truewaveList(overlay);
   return base.focus?.by === "teacher" ? showing(base, standard, truewave) : showing(base, truewave, standard);

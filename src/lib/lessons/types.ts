@@ -40,6 +40,8 @@ export type LessonPicker = {
   alternative?: PickerList;
   /** Why the learner's 真波 list is not used on this day (none of it due yet, or none of it practisable). */
   truewaveLine?: string;
+  /** The same in one short line, for the folded picker on phones (「你的真波清單 12/07（一）起才會用」). */
+  truewaveShort?: string;
 };
 
 /**

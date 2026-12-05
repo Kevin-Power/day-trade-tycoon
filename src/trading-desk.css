@@ -776,7 +776,16 @@ html:has(.trading-desk) #app {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.trading-desk[data-layout="senior"] .td-picker-truewave-line {
+/* Folded phones: one short muted line tucked under the day and stock row (4px, not the picker's 10px gap), so the
+   start button stays on the plan's first screen on a 320×640 phone. */
+.trading-desk .td-picker-truewave-short {
+  margin-top: -6px;
+  color: var(--td-muted);
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.trading-desk[data-layout="senior"] :is(.td-picker-truewave-line, .td-picker-truewave-short) {
   font-size: 15px;
 }
 .trading-desk[data-layout="senior"] .td-picker-swap {
