@@ -27,7 +27,7 @@ function sqlFor(db: { query: <T>(query: string, params?: unknown[]) => Promise<{
   return sql;
 }
 
-async function fixture(run: (tools: { deps: TruewaveDeps; sql: Sql; calls: string[]; set: (codes: string[]) => void }) => Promise<void>) {
+async function fixture(run: (tools: { deps: TruewaveDeps; sql: Sql; calls: string[]; set: (codes: string[]) => void; mode: { kind: "ok" | "unauthorized" | "error"; noStocks: boolean } }) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), "truewave-api-test-"));
   const db = new PGlite({ dataDir: join(root, "pglite") });
   try {
@@ -38,16 +38,20 @@ async function fixture(run: (tools: { deps: TruewaveDeps; sql: Sql; calls: strin
     const sql = sqlFor(db);
     const calls: string[] = [];
     let remoteCodes = ["2330", "2317"];
+    const mode = { kind: "ok" as "ok" | "unauthorized" | "error", noStocks: false };
     const deps: TruewaveDeps = {
       read: () => sql,
       transaction: (work) => db.transaction((t) => work(sqlFor(t))),
       secret: SECRET,
       now: () => NOW,
-      fetchList: async (key) => { calls.push(key); return { kind: "ok", remote: remote(remoteCodes) }; },
+      fetchList: async (key) => {
+        calls.push(key);
+        return mode.kind === "ok" ? { kind: "ok", remote: remote(remoteCodes) } : mode.kind === "unauthorized" ? { kind: "unauthorized" } : { kind: "error", status: 503 };
+      },
       log: () => {},
-      stocks: async () => new Map([["2330", "台積電"], ["3037", "欣興"], ["2317", "鴻海"]]),
+      stocks: async () => mode.noStocks ? new Map() : new Map([["2330", "台積電"], ["3037", "欣興"], ["2317", "鴻海"]]),
     };
-    await run({ deps, sql, calls, set: (codes) => { remoteCodes = codes; } });
+    await run({ deps, sql, calls, mode, set: (codes) => { remoteCodes = codes; } });
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });
@@ -96,12 +100,46 @@ test("import with a working key syncs instead", () => fixture(async ({ deps, sql
 
 test("a guest cannot set a key", () => fixture(async ({ deps, calls }) => {
   const guest = { id: "guest1", guest: true };
-  for (const input of [{ action: "setKey", key: KEY }, { action: "sync" }, { action: "removeKey" }])
+  for (const input of [{ action: "setKey", key: KEY }, { action: "removeKey" }])
     await assert.rejects(serveTruewave(deps, guest, post(input)), (error) =>
       error instanceof MorningError && error.status === 403 && error.message === "請先登入學員帳號");
   assert.equal(calls.length, 0);
   const imported = await serveTruewave(deps, guest, post({ action: "import", codes: ["2330"] })) as { ok: boolean };
   assert.equal(imported.ok, true);
+  assert.deepEqual(await serveTruewave(deps, guest, post({ action: "sync" })),
+    { ok: true, changed: false, summary: { count: 1, keySet: false, status: "none" } });
+  assert.equal(calls.length, 0);
+}));
+
+for (const kind of ["unauthorized", "error"] as const)
+  test(`import falls back to the link when the sync is ${kind}`, () => fixture(async ({ deps, sql, calls, mode }) => {
+    await saveKey(sql, "alice", KEY, SECRET, NOW - 5_000_000);
+    mode.kind = kind;
+    const result = await serveTruewave(deps, alice, post({ action: "import", codes: ["2330", "3037"] })) as { synced: boolean; summary: { saved: number } };
+    assert.equal(result.synced, false);
+    assert.equal(result.summary.saved, 2);
+    assert.equal(calls.length, 1);
+    const list = await readTruewaveList(sql, "alice");
+    assert.equal(list?.source, "link");
+    assert.deepEqual(list?.items.map((item) => item.code), ["2330", "3037"]);
+  }));
+
+test("a key checked under 60 seconds ago is not hammered by link imports", () => fixture(async ({ deps, sql, calls }) => {
+  await saveKey(sql, "alice", KEY, SECRET, NOW - 10_000);
+  const result = await serveTruewave(deps, alice, post({ action: "import", codes: ["2330"] })) as { synced: boolean };
+  assert.equal(result.synced, false);
+  assert.equal(calls.length, 0);
+  assert.deepEqual((await readTruewaveList(sql, "alice"))?.items.map((item) => item.code), ["2330"]);
+}));
+
+test("import writes nothing when the market data is unreadable or the link is all malformed", () => fixture(async ({ deps, sql, mode }) => {
+  mode.noStocks = true;
+  await assert.rejects(serveTruewave(deps, alice, post({ action: "import", codes: ["2330"] })), (error) => error instanceof MorningError && error.status === 503);
+  mode.noStocks = false;
+  await assert.rejects(serveTruewave(deps, alice, post({ action: "import", codes: [], badFormat: 3 })), (error) => error instanceof MorningError && error.status === 400);
+  assert.equal(await readTruewaveList(sql, "alice"), null);
+  const empty = await serveTruewave(deps, alice, post({ action: "import", codes: [], badFormat: 0 })) as { summary: { saved: number } };
+  assert.equal(empty.summary.saved, 0);
 }));
 
 test("setKey, sync and removeKey dispatch", () => fixture(async ({ deps, sql, calls }) => {

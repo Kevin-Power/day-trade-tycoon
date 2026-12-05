@@ -74,14 +74,23 @@ async function loadPage(deps: TruewaveDeps, user: { id: string; guest: boolean }
   };
 }
 
+const IMPORT_SYNC_MIN_AGE_MS = 60_000;
+
 async function importLink(deps: TruewaveDeps, user: { id: string }, action: Extract<TruewaveAction, { action: "import" }>): Promise<object> {
-  const stocks = await deps.stocks();
+  // A link whose codes were all malformed must not wipe the member's list.
+  if (action.codes.length === 0 && (action.badFormat ?? 0) > 0) throw invalid();
   const state = await readKeyState(await deps.read(), user.id);
-  if (hasWorkingKey(state)) {
-    await syncTruewave(deps, user.id, { force: true });
-    const list = await readTruewaveList(await deps.read(), user.id);
-    return { ok: true, synced: true, count: list?.items.length ?? 0 };
+  const recent = state?.checkedAt != null && deps.now() - state.checkedAt < IMPORT_SYNC_MIN_AGE_MS;
+  if (hasWorkingKey(state) && !recent) {
+    const result = await syncTruewave(deps, user.id, { force: true });
+    if (result.ran && result.status === "ok") {
+      const list = await readTruewaveList(await deps.read(), user.id);
+      return { ok: true, synced: true, count: list?.items.length ?? 0 };
+    }
+    // Otherwise the link is the newest data on hand; a later successful sync replaces it.
   }
+  const stocks = await deps.stocks();
+  if (stocks.size === 0) throw new MorningError(503, "目前無法讀取真波清單，請稍後再試");
   const now = deps.now();
   const kept = action.codes.filter((code) => stocks.has(code)).map((code) => ({ code, name: stocks.get(code)! }));
   const summary: ImportSummary = {
@@ -100,7 +109,7 @@ export async function serveTruewave(
   if (request.method === "GET") return loadPage(deps, user);
   const action = parseAction(request.input);
   if (action.action === "import") return importLink(deps, user, action);
-  if (user.guest) throw needAccount();
+  if (user.guest && action.action !== "sync") throw needAccount();
   if (action.action === "setKey") {
     const result: SetKeyResult = await setTruewaveKey(deps, user.id, action.key);
     return result;

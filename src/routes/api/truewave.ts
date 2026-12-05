@@ -41,7 +41,7 @@ async function handle(request: Request): Promise<Response> {
     const user = { id: session.user.id, guest: session.user.isAnonymous === true };
     return reply(await serveTruewave(deps, user, request.method === "POST" ? { method: "POST", input } : { method: "GET" }));
   } catch (error) {
-    if (error instanceof CourseInquiryError) return reply({ ok: false, message: "請從本網站重新作答" }, error.status);
+    if (error instanceof CourseInquiryError) return reply({ ok: false, message: "請從本網站重新操作" }, error.status);
     if (error instanceof MorningError) return reply({ ok: false, message: error.message }, error.status);
     // Keys, request bodies and exception text are never echoed or logged.
     return reply({ ok: false, message: "目前無法處理真波清單，請稍後再試" }, 503);
