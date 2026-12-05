@@ -13,7 +13,7 @@
     },
     "own": {
       "before": "2026-10-21",
-      "file": "C:\\Users\\kevin\\AppData\\Local\\Temp\\daytrade-desk-qa-XhxwcH\\market-data\\days\\2026-10-21\\symbols\\2330.json.gz",
+      "file": "C:\\Users\\kevin\\AppData\\Local\\Temp\\daytrade-desk-qa-U9DAP1\\market-data\\days\\2026-10-21\\symbols\\2330.json.gz",
       "minutes": 151,
       "high": 1475,
       "low": 1430,
@@ -45,7 +45,9 @@
         "下關 1415"
       ]
     },
+    "beyondBand": [],
     "zoomBand": 0.05,
+    "zoomBandCountingAll": 0.05,
     "holding": null,
     "views": {
       "1440-light": {
@@ -91,6 +93,16 @@
           {
             "ratio": 2,
             "rows": 6,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 3,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 3,
             "soft": 0
           },
           {
@@ -179,6 +191,16 @@
           {
             "ratio": 2,
             "rows": 6,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 3,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 3,
             "soft": 0
           },
           {

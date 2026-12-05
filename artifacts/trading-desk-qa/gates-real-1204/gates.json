@@ -45,7 +45,9 @@
         "下關 2260"
       ]
     },
+    "beyondBand": [],
     "zoomBand": 0.03,
+    "zoomBandCountingAll": 0.03,
     "holding": {
       "shares": 1000,
       "averageCost": 2330,
@@ -109,6 +111,16 @@
           {
             "ratio": 2,
             "rows": 6,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 3,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 3,
             "soft": 0
           },
           {
@@ -218,6 +230,16 @@
           {
             "ratio": 2,
             "rows": 6,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 3,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 3,
             "soft": 0
           },
           {

@@ -4,14 +4,17 @@
 // and 停損 crowd the gates, unless an exit sells it before 09:30), replays to 09:30 and checks:
 //   1. the run's catalog carries the focus stock's gates, equal to a calculation made here and nowhere else: the day
 //      before's file (the newest days/<date> before the lesson, symbols/<code>.json.gz) gunzipped, its highest h and
-//      lowest l, the 1.382 formula and the TWSE ticks, all in this script's own code.
+//      lowest l, the 1.382 formula and the TWSE ticks, all in this script's own code (none when the day before has no
+//      file or no trade minute for the stock: then the catalog must have none either).
 //   2. the 江波圖 draws them (the canvas's data-levels: 「上關 1250」…): 江波 (±10%) and 放大 leave out a gate beyond
-//      ±10% of the previous close, K線 draws all three; 放大's scale (data-band) is the smallest ±1/2/3/5/10% holding
-//      nine tenths of the revealed highs and lows, the holding's levels and the gates it draws.
-//   3. the gate colour is apart from 前高's amber, 昨's gold, the up and down colours, 成本's blue, 均 and both EMAs
-//      (each at least 48 apart on one channel) and reads on the chart's ground (contrast at least 4.5:1).
+//      ±10% of the previous close, K線 draws all three; each view's scale (data-band) is its own: 0.1 on 江波, none on
+//      K線, and on 放大 the smallest ±1/2/3/5/10% holding nine tenths of the revealed highs and lows, the holding's
+//      levels and the gates it draws (so a gate left out does not widen it).
+//   3. the gate colour is more than SAME_COLOUR apart on one channel from 前高's amber, 昨's gold, the up and down
+//      colours, 成本's blue, 均 and both EMAs, and reads on the chart's ground (contrast at least 4.5:1).
 //   4. the dash-dot lines are sharp: across the plot's empty future, every pixel of a row the gate colour runs along is
-//      one of the chart's own colours (desk-sharpness's rule), at 1x and 2x.
+//      one of the chart's own colours (desk-sharpness's rule), at 2x and, in browsers at Chrome's genuine factor, 1.5x,
+//      1.25x and 1x.
 //   5. no page error. Screenshots of 1440×900, 390×844 and 320×640, each in the system's light and dark scheme, on
 //      江波 and 放大 (and K線 at 1440), go to artifacts/trading-desk-qa/<label>/.
 //   6. with another day (the fixture's 10/21, whose day before, 10/14, has only 12 stocks): in a run of its default
@@ -38,6 +41,10 @@ const CURSOR = 30;
 const BAND = 0.1;
 const ZOOM_STEPS = [0.01, 0.02, 0.03, 0.05, BAND];
 const GATE_LABELS = ["上關", "中關", "下關"];
+// The desk's pixel checks take a pixel within 40 of a colour on every channel as that colour (desk-jiangbo's
+// colourCounts): the gate colour must be farther than that from each other line's, so no such check mistakes one for
+// the other.
+const SAME_COLOUR = 40;
 const failures = [];
 const results = { lesson, code, source: state.fixture ? "fixture" : "real" };
 const fail = (name, message) => failures.push(`${name}: ${message}`);
@@ -54,13 +61,14 @@ const printed = (price) => {
   return price.toFixed(tick >= 1 ? 0 : tick >= 0.1 ? 1 : 2);
 };
 
-/** 1. The gates from the day before's file, computed here. */
+/** 1. The gates from the day before's file, computed here; none without a day before, a file or a trade minute in it. */
 function ownGates() {
   const days = readdirSync(join(state.marketData, "days")).filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day) && day < date).sort();
   const before = days.at(-1);
-  if (!before) return { before: null, gates: null };
+  if (!before) return { before: null, gates: null, why: `no day before ${date}` };
   const file = join(state.marketData, "days", before, "symbols", `${code}.json.gz`);
-  const rows = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8")).bars;
+  if (!existsSync(file)) return { before, file, gates: null, why: `${code} has no file on ${before}` };
+  const rows = JSON.parse(gunzipSync(readFileSync(file)).toString("utf8")).bars ?? [];
   let high = -Infinity;
   let low = Infinity;
   // Rows [t, o, h, l, c, v, a]; a row without a positive high and low is not a trade minute.
@@ -69,6 +77,7 @@ function ownGates() {
     high = Math.max(high, row[2]);
     low = Math.min(low, row[3]);
   }
+  if (high === -Infinity) return { before, file, minutes: rows.length, gates: null, why: `${code} has no trade minute on ${before}` };
   const range = high - low;
   return {
     before,
@@ -131,24 +140,29 @@ const previous = symbol.previousClose;
 const own = ownGates();
 results.catalog = { previousClose: previous, gates: symbol.gates ?? null };
 results.own = own;
-// 1. The catalog's gates against this script's.
-if (!own.gates) fail("1-catalog", `no day before ${date} in the market data`);
-else if (JSON.stringify(symbol.gates) !== JSON.stringify(own.gates))
-  fail("1-catalog", `the catalog says ${JSON.stringify(symbol.gates)}, the file ${JSON.stringify(own.gates)}`);
-const gates = own.gates ?? symbol.gates;
+// 1. The catalog's gates against this script's (both none when the day before has no file or trade for the stock).
+if (JSON.stringify(symbol.gates ?? null) !== JSON.stringify(own.gates))
+  fail("1-catalog", `the catalog says ${JSON.stringify(symbol.gates ?? null)}, the file ${JSON.stringify(own.gates)}${own.why ? ` (${own.why})` : ""}`);
+const gates = own.gates;
 const all = gates ? GATE_LABELS.map((name, at) => ({ name, price: [gates.upper, gates.middle, gates.lower][at] })).filter((gate) => gate.price > 0) : [];
 const within = all.filter((gate) => gate.price <= previous * (1 + BAND) && gate.price >= previous * (1 - BAND));
 const expected = { 江波: within, 放大: within, K線: all };
 results.expected = Object.fromEntries(Object.entries(expected).map(([mode, list]) => [mode, list.map((gate) => `${gate.name} ${printed(gate.price)}`)]));
+results.beyondBand = all.filter((gate) => !within.includes(gate)).map((gate) => `${gate.name} ${printed(gate.price)}`);
 // 放大's scale, this script's own rule: the revealed highs and lows, the holding's levels and the gates drawn.
 const held = data.state.positions.find((position) => position.code === code && position.shares > 0);
-const zoomPrices = [
-  ...(data.state.bars[code] ?? []).flatMap((bar) => [bar.h, bar.l]),
-  ...(held ? [held.averageCost, held.exit?.takeProfit, held.exit?.stopLoss] : []),
-  ...within.map((gate) => gate.price),
-].filter((price) => Number.isFinite(price) && price > 0);
-const reach = Math.max(0, ...zoomPrices.map((price) => Math.abs(price / previous - 1)));
-results.zoomBand = ZOOM_STEPS.find((step) => reach <= step * 0.9 + 1e-9) ?? BAND;
+const zoomOf = (gateList) => {
+  const prices = [
+    ...(data.state.bars[code] ?? []).flatMap((bar) => [bar.h, bar.l]),
+    ...(held ? [held.averageCost, held.exit?.takeProfit, held.exit?.stopLoss] : []),
+    ...gateList.map((gate) => gate.price),
+  ].filter((price) => Number.isFinite(price) && price > 0);
+  const reach = Math.max(0, ...prices.map((price) => Math.abs(price / previous - 1)));
+  return ZOOM_STEPS.find((step) => reach <= step * 0.9 + 1e-9) ?? BAND;
+};
+results.zoomBand = zoomOf(within);
+// What 放大 would be if it counted every gate (the brief's first wording, before G1): with a gate beyond ±10% it is ±10%.
+results.zoomBandCountingAll = zoomOf(all);
 results.holding = held ? { shares: held.shares, averageCost: held.averageCost, exit: held.exit ?? null } : null;
 
 // ── The desk ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -166,8 +180,20 @@ async function rest(page) {
     .catch(() => {});
   await page.waitForTimeout(600);
 }
-async function open({ width, height, scheme, dpr, phone, lessonId = lesson, focus = code }) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, colorScheme: scheme, isMobile: phone, hasTouch: phone });
+/**
+ * The desk on a new page. `genuine`: a browser of its own at that device scale factor (Chrome's flag, as desk-sharpness):
+ * the emulated factor of a context resamples screenshots at 1.25x and 1.5x, which blurs lines that are sharp on screen.
+ */
+async function open({ width, height, scheme, dpr, phone, lessonId = lesson, focus = code, genuine = false }) {
+  let own;
+  if (genuine) {
+    const args = [`--force-device-scale-factor=${dpr}`, `--window-size=${width},${height}`];
+    own = await chromium.launch({ args }).catch(() => chromium.launch({ channel: "chrome", args }));
+  }
+  const context = genuine
+    ? await own.newContext({ viewport: null, colorScheme: scheme })
+    : await browser.newContext({ viewport: { width, height }, deviceScaleFactor: dpr, colorScheme: scheme, isMobile: phone, hasTouch: phone });
+  if (own) context.close = () => own.close();
   await context.addInitScript(() => localStorage.setItem("day-tycoon-coach-v1", "seen"));
   const page = await context.newPage();
   const errors = [];
@@ -184,20 +210,32 @@ async function open({ width, height, scheme, dpr, phone, lessonId = lesson, focu
   }
   return { context, page, errors };
 }
-/** Shows a view (江波, 放大 or K線) and waits until the chart has drawn its scale. */
+/**
+ * Shows a view (江波, 放大 or K線) and waits until the chart is that view (its name: 「江波圖（昨收上下 10%）」,
+ * 「…，放大）」 or 「一分鐘K線」) and has painted a scale (data-band); throws when it does not within 5 s.
+ */
 async function show(page, mode) {
   const button = views(page).getByRole("button", { name: mode, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click({ timeout: 4000 });
-  await page
-    .waitForFunction(
+  try {
+    await page.waitForFunction(
       (mode) => {
-        const band = document.querySelector('.td-chart canvas[role="img"]')?.dataset.band;
-        return mode === "K線" ? band === "" : mode === "江波" ? band === "0.1" : band !== undefined && band !== "" && band !== "0.1";
+        const canvas = document.querySelector('.td-chart canvas[role="img"]');
+        const name = canvas?.getAttribute("aria-label") ?? "";
+        const band = canvas?.dataset.band;
+        if (mode === "K線") return name.includes("一分鐘K線") && band === "";
+        if (mode === "放大") return name.includes("，放大）") && band !== undefined && band !== "";
+        return name.includes("江波圖（昨收上下 10%）") && band === "0.1";
       },
       mode,
-      { timeout: 4000 },
-    )
-    .catch(() => {});
+      { timeout: 5000 },
+    );
+  } catch {
+    const canvas = chartOf(page);
+    const name = ((await canvas.getAttribute("aria-label")) ?? "").slice(0, 60);
+    throw new Error(`${mode} was not drawn within 5 s (data-band 「${await canvas.getAttribute("data-band")}」, name 「${name}」)`);
+  }
+  // data-band is written by the paint that follows the view's render.
   await page.waitForTimeout(400);
   const canvas = chartOf(page);
   return {
@@ -206,12 +244,15 @@ async function show(page, mode) {
     name: (await canvas.getAttribute("aria-label")) ?? "",
   };
 }
+/** 2. A view's gates, its name and its scale: ±10% on 江波, this script's 放大 step on 放大, none (price range) on K線. */
 function compare(tag, mode, drawn) {
   const gatesDrawn = drawn.levels.filter((level) => GATE_LABELS.some((name) => level.startsWith(`${name} `)));
   const want = expected[mode].map((gate) => `${gate.name} ${printed(gate.price)}`);
   if (JSON.stringify(gatesDrawn) !== JSON.stringify(want)) fail(`2-${tag}-${mode}`, `drawn ${gatesDrawn.join(", ") || "no gate"}, expected ${want.join(", ") || "none"}`);
-  if (want.length && !drawn.name.includes(`三關價：${want.join("、")}。`)) fail(`2-${tag}-${mode}`, "the chart's name does not say its 三關價");
-  if (mode === "放大" && Number(drawn.band) !== results.zoomBand) fail(`2-${tag}-放大`, `the scale is ±${drawn.band}, expected ±${results.zoomBand}`);
+  if (want.length ? !drawn.name.includes(`三關價：${want.join("、")}。`) : drawn.name.includes("三關價"))
+    fail(`2-${tag}-${mode}`, `the chart's name does not say its 三關價 (${want.join("、") || "none"})`);
+  const wantBand = mode === "K線" ? "" : mode === "江波" ? String(BAND) : String(results.zoomBand);
+  if (drawn.band !== wantBand) fail(`2-${tag}-${mode}`, `the scale is 「${drawn.band}」, expected 「${wantBand}」`);
   return { band: drawn.band, levels: drawn.levels };
 }
 
@@ -314,28 +355,32 @@ for (const scheme of ["light", "dark"]) {
             contrast: Number(contrast(palette.gate, palette.bg).toFixed(2)),
           };
           for (const [name, distance] of Object.entries(results.colour.apart))
-            if (distance < 48) fail("3-colour", `the gate colour ${palette.gate} is ${distance} from ${name}'s`);
+            if (distance <= SAME_COLOUR) fail("3-colour", `the gate colour ${palette.gate} is ${distance} from ${name}'s`);
           if (results.colour.contrast < 4.5) fail("3-colour", `the gate colour reads ${results.colour.contrast}:1 on the chart`);
         } else if (palette.gate !== results.views["1440-light"]?.palette?.gate || palette.bg !== results.views["1440-light"]?.palette?.bg)
           fail("3-colour", "the desk's chart colours differ between the light and dark system schemes");
-        // 4. Sharp dashes at 2x (this page) and at 1x (a second page), on 江波.
+        // 4. Sharp dashes on 江波 at 2x (this page) and at 1.5x, 1.25x and 1x (a browser each at that factor).
         await show(session.page, "江波");
         const sharp = [];
-        for (const ratio of [2, 1]) {
+        for (const ratio of [2, 1.5, 1.25, 1]) {
           let page = session.page;
           let extra;
-          if (ratio === 1) {
-            extra = await open({ ...size, scheme, dpr: 1 });
+          if (ratio !== size.dpr) {
+            extra = await open({ ...size, scheme, dpr: ratio, genuine: true });
             page = extra.page;
             await show(page, "江波");
           }
           const png = await chartOf(page).screenshot();
-          if (ratio === 1) writeFileSync(`${out}${tag}-江波-chart-1x.png`, png);
-          const rows = await gateRowsSoft(page, png, [palette.bg, palette.grid, palette.gate, palette.up, palette.down, palette.tape, palette.warn, palette.muted, palette.accent], palette.gate, 0.45, 0.8);
+          if (ratio !== size.dpr) writeFileSync(`${out}${tag}-江波-chart-${ratio}x.png`, png);
+          // From after the line's 09:30 to before the right-edge labels (from about 0.77 of the width at 1440): a label's
+          // anti-aliased text is not a dash, and at ±10% a crowded 停損 label can sit on its own row (real 12/04 2330 at
+          // 1.25x and 1.5x, where 中關 shares that row).
+          const rows = await gateRowsSoft(page, png, [palette.bg, palette.grid, palette.gate, palette.up, palette.down, palette.tape, palette.warn, palette.muted, palette.accent], palette.gate, 0.45, 0.72);
           sharp.push({ ratio, ...rows });
-          if (rows.rows === 0 || rows.soft > 0) fail("4-sharp", `${tag} at ${ratio}x: ${JSON.stringify(rows)}`);
+          // No gate within ±10% (all beyond it): no gate row to look at, and none may appear.
+          if ((expected.江波.length ? rows.rows === 0 : rows.rows > 0) || rows.soft > 0) fail("4-sharp", `${tag} at ${ratio}x: ${JSON.stringify(rows)}`);
           if (extra) {
-            if (extra.errors.length) fail("5-errors", `${tag} 1x: ${extra.errors.join("; ")}`);
+            if (extra.errors.length) fail("5-errors", `${tag} ${ratio}x: ${extra.errors.join("; ")}`);
             await extra.context.close();
           }
         }
@@ -401,7 +446,7 @@ if (otherDate) {
 await browser.close();
 await abandonOpen().catch((error) => fail("cleanup", error.message));
 writeFileSync(`${out}gates.json`, JSON.stringify({ results, failures }, null, 2));
-console.log(JSON.stringify({ lesson, code, catalog: results.catalog, own: { before: own.before, high: own.high, low: own.low, raw: own.raw, gates: own.gates }, expected: results.expected, zoomBand: results.zoomBand, colour: results.colour }, null, 1));
+console.log(JSON.stringify({ lesson, code, catalog: results.catalog, own: { before: own.before, high: own.high, low: own.low, raw: own.raw, gates: own.gates }, expected: results.expected, zoomBand: results.zoomBand, zoomBandCountingAll: results.zoomBandCountingAll, beyondBand: results.beyondBand, colour: results.colour }, null, 1));
 if (failures.length) {
   console.log(`FAILURES:\n${failures.join("\n")}`);
   process.exitCode = 1;
