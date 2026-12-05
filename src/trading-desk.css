@@ -777,8 +777,9 @@ html:has(.trading-desk) #app {
   overflow-wrap: anywhere;
 }
 /* Folded phones: one short muted line tucked under the day and stock row (4px, not the picker's 10px gap), so the
-   start button stays on the plan's first screen on a 320×640 phone. */
-.trading-desk .td-picker-truewave-short {
+   start button stays on the plan's first screen on a 320×640 phone. (`.td-picker p` sets margin 0, hence the
+   longer selector.) */
+.trading-desk .td-picker p.td-picker-truewave-short {
   margin-top: -6px;
   color: var(--td-muted);
   font-size: 13px;
