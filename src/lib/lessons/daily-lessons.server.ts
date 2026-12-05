@@ -18,6 +18,7 @@ import {
   type MarketBarRow,
   type PublishedDay,
 } from "../market-days.server.ts";
+import { dayHighLow, threeGates, type ThreeGates } from "../market/three-gates.ts";
 import { STOCK_CATALOGUE } from "../market/universe.ts";
 import { MorningError, type MorningSource } from "../morning-engine.ts";
 import type { MorningCatalog, MorningIndexSeries } from "../morning.ts";
@@ -545,6 +546,35 @@ function stockBreakouts(dir: string, ref: DayRef, core: DayCore, code: string): 
   return entry.value;
 }
 
+// ── 三關價: the previous trading day's whole-day high and low (2026-12-06) ───────────────────────────────────────
+
+const gatesCache = new Lru<Versioned<Promise<ThreeGates | null>>>(BREAKOUTS_KEPT);
+
+/**
+ * The 三關價 of a stock from the previous full-market day's bars (all day, 09:00–13:30); null when there is no
+ * previous day, the stock has no bars there, or the file cannot be read. Kept per (previous day, stock) and version;
+ * a read that failed is not kept.
+ */
+function stockGates(dir: string, ref: DayRef, code: string): Promise<ThreeGates | null> {
+  const previous = ref.previousDays.at(-1);
+  if (!previous) return Promise.resolve(null);
+  const key = stockKey(previous, code);
+  const cached = gatesCache.get(key);
+  if (cached?.version === ref.version) return cached.value;
+  const entry: Versioned<Promise<ThreeGates | null>> = {
+    version: ref.version,
+    value: readSymbolBars(dir, previous, code).then((rows) => {
+      const range = rows ? dayHighLow(rows) : null;
+      return range ? threeGates(range.high, range.low) : null;
+    }),
+  };
+  entry.value.catch(() => {
+    if (gatesCache.get(key) === entry) gatesCache.delete(key);
+  });
+  gatesCache.set(key, entry);
+  return entry.value.catch(() => null);
+}
+
 const focuses = new Lru<Versioned<Promise<string | null>>>(FOCUS_KEPT);
 
 /**
@@ -794,7 +824,11 @@ export async function buildRunSource(dir: string, date: string, codes: readonly 
   const stocks = await mapLimited(codes, READ_CONCURRENCY, (code) => checkedStock(dir, ref, core, code));
   const failed = codes.filter((_, index) => !stocks[index]);
   if (failed.length) throw new MorningError(409, `這幾檔這天的資料對不起來：${failed.join("、")}，請改選其他股票`);
-  const [books, index] = await Promise.all([booksManifest(dir, date), taiexSeries(dir, date)]);
+  const [books, index, gates] = await Promise.all([
+    booksManifest(dir, date),
+    taiexSeries(dir, date),
+    mapLimited(codes, READ_CONCURRENCY, (code) => stockGates(dir, ref, code)),
+  ]);
   const booksAvailable = books !== null;
   const bars: Record<string, Bar[]> = {};
   const trades: Record<string, readonly TradeRow[]> = {};
@@ -809,13 +843,14 @@ export async function buildRunSource(dir: string, date: string, codes: readonly 
     start: "09:00",
     end: "10:30",
     maxCursor: MORNING_CELLS,
-    symbols: codes.map((code) => {
+    symbols: codes.map((code, at) => {
       const symbol = core.symbols.get(code)!;
       return {
         code,
         name: symbol.name,
         previousClose: symbol.referencePrice,
         previous5CloseMean: details.previous5CloseMean.get(code) ?? null,
+        gates: gates[at] ?? null,
       };
     }),
     context: [],
@@ -831,7 +866,7 @@ export async function buildRunSource(dir: string, date: string, codes: readonly 
 // ── Tests ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 export function clearLessonCaches(): void {
-  for (const cache of [publishedIndexes, cores, pickers, runs, verdicts, taiexDays, booksDays, timelines, breakoutTimes, focuses])
+  for (const cache of [publishedIndexes, cores, pickers, runs, verdicts, taiexDays, booksDays, timelines, breakoutTimes, gatesCache, focuses])
     cache.clear();
   openDays.clear();
   reading.clear();
