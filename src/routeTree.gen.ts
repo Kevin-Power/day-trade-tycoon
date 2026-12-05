@@ -29,6 +29,7 @@ import { Route as ApiGateRouteImport } from './routes/api/gate'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMorningRouteImport } from './routes/api/morning'
 import { Route as ApiTapeRouteImport } from './routes/api/tape'
+import { Route as ApiTruewaveRouteImport } from './routes/api/truewave'
 import { Route as CoachPassRouteImport } from './routes/coach_.$pass'
 import { Route as JoinPassRouteImport } from './routes/join.$pass'
 import { Route as TeacherReviewIdRouteImport } from './routes/teacher-review.$id'
@@ -139,6 +140,11 @@ const ApiTapeRoute = ApiTapeRouteImport.update({
   path: '/api/tape',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTruewaveRoute = ApiTruewaveRouteImport.update({
+  id: '/api/truewave',
+  path: '/api/truewave',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CoachPassRoute = CoachPassRouteImport.update({
   id: '/coach_/$pass',
   path: '/coach/$pass',
@@ -206,6 +212,7 @@ export interface FileRoutesByFullPath {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -237,6 +244,7 @@ export interface FileRoutesByTo {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -269,6 +277,7 @@ export interface FileRoutesById {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach_/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -302,6 +311,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -333,6 +343,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -364,6 +375,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach_/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -396,6 +408,7 @@ export interface RootRouteChildren {
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMorningRoute: typeof ApiMorningRoute
   ApiTapeRoute: typeof ApiTapeRoute
+  ApiTruewaveRoute: typeof ApiTruewaveRoute
   CoachPassRoute: typeof CoachPassRoute
   JoinPassRoute: typeof JoinPassRoute
   TeacherReviewIdRoute: typeof TeacherReviewIdRoute
@@ -549,6 +562,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiTapeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/truewave': {
+      id: '/api/truewave'
+      path: '/api/truewave'
+      fullPath: '/api/truewave'
+      preLoaderRoute: typeof ApiTruewaveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/coach_/$pass': {
       id: '/coach_/$pass'
       path: '/coach/$pass'
@@ -636,6 +656,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHealthRoute: ApiHealthRoute,
   ApiMorningRoute: ApiMorningRoute,
   ApiTapeRoute: ApiTapeRoute,
+  ApiTruewaveRoute: ApiTruewaveRoute,
   CoachPassRoute: CoachPassRoute,
   JoinPassRoute: JoinPassRoute,
   TeacherReviewIdRoute: TeacherReviewIdRoute,
