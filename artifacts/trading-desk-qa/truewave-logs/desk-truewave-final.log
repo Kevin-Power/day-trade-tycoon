@@ -1,0 +1,9 @@
+note: 375-due (pre-existing): the start button's bottom (616px) is under the tab dock (from 606px)
+note: 375-notDue (pre-existing): the start button's bottom (637px) is under the tab dock (from 606px)
+note: 320-due (pre-existing): the start button's bottom (616px) is under the tab dock (from 579px)
+note: 320-notDue (pre-existing): the start button's bottom (637px) is under the tab dock (from 579px)
+note: plain-375 (pre-existing): the start button's bottom (616px) is under the tab dock (from 606px)
+note: plain-320 (pre-existing): the start button's bottom (616px) is under the tab dock (from 579px)
+scanned 676 responses (133 API), 1742 runtime files
+truewave: all checks passed
+exit 0

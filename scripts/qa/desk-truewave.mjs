@@ -18,19 +18,28 @@
 //   6. No page, API response, address, cookie or browser storage holds the key or truewave's `user` (a LINE id); the
 //      runtime's files are scanned for them too. Only the fake's calls made during this run are judged (its log is
 //      counted at the start), so an earlier run's calls never make a check pass.
-// Phone findings B1–B3 (docs/truewave-watchlist-2026-12-06.md) are failures, prefixed 「B1:」–「B3:」, until the product
-// wave fixes them: B1 the start button on the plan's first screen (desk-guest's rule) on 390×844 and 320×640; B2 the
-// 「…起才會用」 line visible while the phone picker is folded; B3 the lobby's truewave lines (before and after the
-// import) on the lobby's first screen, desktop and phones. Other observations are notes.
+// Findings B1–B7 (docs/truewave-watchlist-2026-12-06.md, fixed in the final wave) are failures, prefixed 「B1:」–「B7:」:
+// B1 the start button on the plan's first screen (desk-guest's rule) on 390×844, 375×667 and 320×640, on a day the list
+// counts and on one it does not, and for a plain guest with no list; B2 the short 「你的真波清單 …起才會用」 line in
+// view while the phone picker is folded; B3 the lobby's truewave lines (before and after the import) on the lobby's
+// first screen; B4 link stocks the site has say 上市; B5 no link 「收到 N 檔」 line over a keyed list; B6 the guest's
+// /truewave links to sign-up; B7 the key box above the list for anyone without a key, with where 真波 shows the key.
+// Also: a plain guest (no link) sees no 真波 anywhere; a link tapped by a member whose key was just synced keeps the
+// key list and calls nobody (ruling R14, the pinned clock makes every key 「just checked」).
+// Evening mode (the usual real case, 真波 updates about 21:30): restart desk-server with
+// TRUEWAVE_NOW_ISO=2026-10-27T20:00:00+08:00 (the newest fixture day) and pass `evening`: the link tapped that evening on
+// 390×844, 375×667, 320×640 and 1366×900 → the plan of 10/27 says 「你的真波清單 10/28（三）起才會用」 folded, the start
+// button stays on the first screen, the lobby's notice says 預計 10/28（三） on its first screen.
 // Screenshots go to artifacts/trading-desk-qa/<label>/.
-// Usage: node scripts/qa/desk-truewave.mjs <label> <proxyPort> [fakeTruewavePort=18942]
+// Usage: node scripts/qa/desk-truewave.mjs <label> <proxyPort> [fakeTruewavePort=18942] [day|evening]
 import { chromium } from "playwright";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [label = "truewave", proxyPort = "18811", fakePort = "18942"] = process.argv.slice(2);
+const [label = "truewave", proxyPort = "18811", fakePort = "18942", mode = "day"] = process.argv.slice(2);
+if (mode !== "day" && mode !== "evening") throw new Error(`mode is day or evening, not ${mode}`);
 const state = JSON.parse(
   readFileSync(fileURLToPath(new URL(`../../artifacts/trading-desk-qa/server-${proxyPort}.json`, import.meta.url)), "utf8"),
 );
@@ -49,6 +58,8 @@ const LINK = "/?from=truewave&watch=2330,3037,00878";
 const PENDING = "已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號";
 const TRUEWAVE_TITLE = "預設：你的真波觀察清單";
 const LATER_LINE = "你的真波清單從 10/22（四）的教材起才會用";
+const LATER_SHORT = "你的真波清單 10/22（四）起才會用";
+const KEY_WHERE = "金鑰在真波股研：觀察清單頁 › 接下單、看盤系統（API）› 複製";
 const NOTICE = "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/22（四）收盤後約 17:30 教材上架，開局就會預設用這份清單。";
 const STOPPED = "金鑰無效，或真波會員已停用／到期";
 const FORMAT = "這不是真波金鑰的格式（wl_ 開頭，共 35 字）";
@@ -159,11 +170,46 @@ const pickerOf = (page, lessonId) =>
 const title = (page) => text(page.locator(".td-picker-note-title"));
 const chosen = (page) => page.$$eval(".td-picker-list .td-picker-row", (rows) => rows.map((row) => row.dataset.code));
 const sameSet = (a, b) => a.length === b.length && a.every((code) => b.includes(code));
+/**
+ * desk-guest's rule on phones: the start button on the plan's first screen (one tap from the lobby to 09:00). The desk
+ * scrolls its plan (.td-plan) to the top when the plan opens, so the plan is put there again before measuring (a day
+ * change or 看／改 may have moved the page since).
+ */
+async function startOnFirstScreen(page, where, height) {
+  const placed = await page.evaluate(() => {
+    const plan = document.querySelector(".td-plan");
+    plan?.scrollIntoView({ block: "start", behavior: "instant" });
+    return Boolean(plan);
+  });
+  if (!placed) fail(`${where}: no plan (.td-plan) on screen to measure`);
+  await page.waitForTimeout(250);
+  const box = await page.getByRole("button", { name: "用這個計畫開始" }).boundingBox();
+  const dock = await page.locator("nav.td-dock").first().boundingBox().catch(() => null);
+  const bottom = box && Math.round(box.y + box.height);
+  results[`${where}-start`] = { bottom, dockTop: dock && Math.round(dock.y), screen: height };
+  if (!box || box.y + box.height > height) fail(`B1: ${where}: the start button is below the plan's first screen (bottom ${bottom}px of ${height})`);
+  // The tab dock covering the button is older than this feature (the plain guest's button is under it too on small
+  // phones), so it stays a note.
+  else if (dock && box.y + box.height > dock.y) note(`${where} (pre-existing): the start button's bottom (${bottom}px) is under the tab dock (from ${Math.round(dock.y)}px)`);
+}
+/** Is 「真波」 anywhere on the screen now (a visible leaf element)? */
+const truewaveOnScreen = (page) =>
+  page.evaluate(() => [...document.querySelectorAll("body *")].some((el) => {
+    if (el.childElementCount !== 0 || !/真波/.test(el.textContent ?? "")) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight;
+  }));
+/** Top of the first element matching `selector`, in page px (null when absent). */
+const topOf = (page, selector) =>
+  page.evaluate((s) => {
+    const el = document.querySelector(s);
+    return el ? Math.round(el.getBoundingClientRect().top + scrollY) : null;
+  }, selector);
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 
 // ── Desktop: steps 1, 2, 3, 5, 6 ────────────────────────────────────────────────────────────────────────────────────
-{
+if (mode === "day") {
   const where = "1366";
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
   const page = await context.newPage();
@@ -271,15 +317,26 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
     if (guestCards.length !== 2) fail(`${where}: the guest's /truewave lists ${guestCards.length} stocks, not 2`);
     if (!guestCards.every((card) => card.includes("10/22 起可練"))) fail(`${where}: the guest's stocks do not all say 10/22 起可練`);
     if (!(await page.getByText("註冊學員帳號後才能設定金鑰").isVisible())) fail(`${where}: the guest's /truewave does not say a key needs an account`);
-    const signUpLinks = await page.locator('a[href*="mode=up"]').count();
-    results.guestPageSignUpLinks = signUpLinks;
-    if (!signUpLinks) note(`${where}: the guest's /truewave says a key needs an account but has no link to sign up (deferred Task 8 minor)`);
+    const signUp = page.getByRole("link", { name: "註冊學員帳號", exact: true });
+    const signUpHref = await signUp.getAttribute("href", { timeout: 2000 }).catch(() => null);
+    results.guestPageSignUp = signUpHref;
+    if (signUpHref !== "/login?mode=up&next=/truewave") fail(`B6: ${where}: the guest's /truewave sign-up link is ${signUpHref}`);
+    if (!(await page.getByText(KEY_WHERE, { exact: true }).isVisible())) fail(`B7: ${where}: the guest's /truewave does not say where 真波 shows the key`);
+    const guestKeyTop = await topOf(page, 'section[aria-label="真波金鑰"]');
+    const guestListTop = await topOf(page, "li.academy-card");
+    results.guestPageOrder = { keyBlock: guestKeyTop, firstCard: guestListTop };
+    if (!(guestKeyTop !== null && guestListTop !== null && guestKeyTop < guestListTop)) fail(`B7: ${where}: the guest's key block (${guestKeyTop}px) is not above the list (${guestListTop}px)`);
+    // B4: every stock the site has is 上市; the link brings no market of its own.
+    if (guestCards.some((card) => card.includes("市場不明"))) fail(`B4: ${where}: a link stock the site has says 市場不明`);
+    if (!guestCards.every((card) => card.includes("上市"))) fail(`B4: ${where}: the guest's link stocks do not all say 上市`);
     await sweep(page, `${where} guest /truewave`);
     await page.screenshot({ path: `${out}${where}-8-truewave-guest.png`, fullPage: true });
 
-    // 5. Sign up (test values made here, never printed), as the 申請帳號 links do.
+    // 5. Sign up (test values made here, never printed) through the guest page's own 註冊學員帳號 link (B6).
     const email = `qa-truewave-${randomBytes(4).toString("hex")}@example.invalid`;
-    await page.goto(state.appBase + "/login?mode=up&next=%2Ftruewave", { waitUntil: "domcontentloaded" });
+    if (signUpHref) await signUp.click();
+    else await page.goto(state.appBase + "/login?mode=up&next=%2Ftruewave", { waitUntil: "domcontentloaded" });
+    await page.waitForURL((url) => url.pathname === "/login", { timeout: 15000 });
     await page.locator("#learner-name").fill("真波驗收");
     await page.locator("#learner-email").fill(email);
     await page.locator("#learner-password").fill(randomBytes(18).toString("base64url"));
@@ -295,6 +352,13 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
     if (!(await keyBox.isVisible())) throw new Error("no key box for the new account");
     if ((await keyBox.getAttribute("type")) !== "password" || (await keyBox.getAttribute("autocomplete")) !== "off")
       fail(`${where}: the key box is type=${await keyBox.getAttribute("type")} autocomplete=${await keyBox.getAttribute("autocomplete")}`);
+    // B7: an account without a key finds the box above its list, and is told where 真波 shows the key.
+    const accountKeyTop = await topOf(page, 'section[aria-label="真波金鑰"]');
+    const accountListTop = await topOf(page, "li.academy-card");
+    results.accountPageOrder = { keyBox: accountKeyTop, firstCard: accountListTop, screen: 900 };
+    if (!(accountKeyTop !== null && accountListTop !== null && accountKeyTop < accountListTop)) fail(`B7: ${where}: the account's key box (${accountKeyTop}px) is not above the list (${accountListTop}px)`);
+    if (accountKeyTop !== null && accountKeyTop > 900) fail(`B7: ${where}: the account's key box starts ${accountKeyTop}px down, below the first screen`);
+    if (!(await page.locator('section[aria-label="真波金鑰"]').getByText(KEY_WHERE, { exact: true }).isVisible())) fail(`B7: ${where}: the key box does not say where 真波 shows the key`);
     await page.screenshot({ path: `${out}${where}-9-truewave-account.png`, fullPage: true });
 
     const save = page.getByRole("button", { name: "儲存並測試" });
@@ -365,9 +429,13 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
     const source = await text(page.getByRole("region", { name: "清單來源" }));
     results.source = source;
     if (!source.startsWith("資料來源：真波股研（10/21 收盤後）")) fail(`${where}: the header is 「${source}」`);
-    if (source.includes("收到 3 檔")) note(`${where}: over the keyed list of 4 the header still says the link's 「收到 3 檔，略過 1 檔」 (ruling R6 keeps last_import)`);
+    if (/收到 \d+ 檔/.test(source)) fail(`B5: ${where}: over the keyed list of 4 the header still says the link's 「${source}」`);
     if (Object.values(cards).some((content) => content.includes("市場不明"))) fail(`${where}: a keyed stock says 市場不明`);
-    if (guestCards.some((card) => card.includes("市場不明"))) note(`${where}: link-only stocks (2330 台積電) say 「市場不明」 on /truewave (link items carry no market, Task 2 minor)`);
+    // The box stayed where it was when the page opened (above the list), with its 「已儲存」 line.
+    const keyedKeyTop = await topOf(page, 'section[aria-label="真波金鑰"]');
+    const keyedListTop = await topOf(page, "li.academy-card");
+    results.keyedPageOrder = { keyBox: keyedKeyTop, firstCard: keyedListTop };
+    if (!(keyedKeyTop !== null && keyedListTop !== null && keyedKeyTop < keyedListTop)) note(`${where}: after saving, the key box moved under the list`);
     if ((await keyBox.inputValue()) !== "") fail(`${where}: the key box keeps the good key`);
     await sweep(page, `${where} keyed /truewave`);
     await page.screenshot({ path: `${out}${where}-11-key-ok.png`, fullPage: true });
@@ -384,6 +452,8 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
     await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
     await page.getByRole("complementary", { name: "真波股研觀察清單" }).waitFor({ timeout: 10000 }).catch(() => fail(`${where}: the account's lobby has no truewave card`));
     results.accountLobbyCard = await text(page.getByRole("complementary", { name: "真波股研觀察清單" }));
+    // The guest's notice was saved for the guest: the new account (another id) does not get it (A10).
+    results.accountLobbyGuestNotice = await page.getByRole("complementary", { name: "真波清單提示" }).count();
     await sweep(page, `${where} account lobby`);
     await page.screenshot({ path: `${out}${where}-13-lobby-account.png`, fullPage: true });
 
@@ -401,6 +471,29 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
     if (!sameSet(await chosen(page), ["2330", "3037"])) fail(`${where}: the account's 10/27 picker chose ${(await chosen(page)).join(",")}`);
     await sweep(page, `${where} account picker`);
     await page.screenshot({ path: `${out}${where}-14-picker-account.png`, fullPage: true });
+
+    // R14 on screen: a link (1 code) tapped by a member whose key was just checked (the pinned clock makes every check
+    // 「just now」) keeps the 4-stock key list, says 「已從真波同步 4 檔」 and calls nobody.
+    const callsBeforeLink = (await truewaveCalls()).length;
+    await page.goto(state.appBase + "/?from=truewave&watch=2330", { waitUntil: "domcontentloaded" });
+    const gateField = page.getByLabel("教室入場碼", { exact: true });
+    if (await gateField.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await gateField.fill(state.gateCode);
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "進入教室" }).click();
+    }
+    const keyedNotice = page.getByRole("complementary", { name: "真波清單提示" });
+    await keyedNotice.waitFor({ timeout: 15000 }).catch(() => undefined);
+    const keyedNoticeText = await text(keyedNotice.locator("a"));
+    const keyedAfter = await page.evaluate(async () => (await (await fetch("/api/truewave", { cache: "no-store" })).json()));
+    results.keyedLink = { notice: keyedNoticeText, source: keyedAfter.source, items: keyedAfter.items?.length, calls: (await truewaveCalls()).length - callsBeforeLink };
+    if (keyedNoticeText !== "已從真波同步 4 檔") fail(`${where}: a link over a fresh key list says 「${keyedNoticeText}」, not 已從真波同步 4 檔`);
+    if (keyedAfter.source !== "key" || keyedAfter.items?.length !== 4) fail(`${where}: a link changed the key list (source ${keyedAfter.source}, ${keyedAfter.items?.length} stocks)`);
+    if (results.keyedLink.calls !== 0) fail(`${where}: a link over a fresh key list called truewave ${results.keyedLink.calls} times`);
+    const keyedLinkBox = await keyedNotice.boundingBox().catch(() => null);
+    if (!keyedLinkBox || keyedLinkBox.y + keyedLinkBox.height > 900) fail(`B3: ${where}: the keyed member's notice is not on the lobby's first screen (${keyedLinkBox && Math.round(keyedLinkBox.y)}px)`);
+    await sweep(page, `${where} keyed link`);
+    await page.screenshot({ path: `${out}${where}-15-lobby-keyed-link.png` });
   } catch (error) {
     fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
     await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
@@ -412,24 +505,29 @@ const browser = await chromium.launch().catch(() => chromium.launch({ channel: "
 // ── Phones: steps 1, 3 and 4 ────────────────────────────────────────────────────────────────────────────────────────
 const IPHONE_UA =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
-for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, { name: "320", width: 320, height: 640, iphone: false }]) {
-  const where = viewport.name;
-  const context = await browser.newContext({
+// 375×667 is the iPhone SE 2/3 and iPhone 8: the smallest iPhones members still carry.
+const PHONES = [
+  { name: "390", width: 390, height: 844, iphone: true },
+  { name: "375", width: 375, height: 667, iphone: true },
+  { name: "320", width: 320, height: 640, iphone: false },
+];
+const phoneContext = (viewport) =>
+  browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: 3,
     isMobile: true,
     hasTouch: true,
     ...(viewport.iphone ? { userAgent: IPHONE_UA } : {}),
   });
+for (const viewport of mode === "day" ? PHONES : []) {
+  const where = viewport.name;
+  const context = await phoneContext(viewport);
   const page = await context.newPage();
   guard(page, where);
   try {
     await arrive(page, where);
     if ((await overflow(page)) > 0) fail(`${where}: the lobby scrolls sideways`);
     await page.screenshot({ path: `${out}${where}-1-lobby-first-screen.png` });
-    await page.getByText(PENDING, { exact: true }).scrollIntoViewIfNeeded().catch(() => undefined);
-    await page.screenshot({ path: `${out}${where}-1-lobby-link.png` });
-    await page.evaluate(() => scrollTo(0, 0));
 
     await page.getByRole("link", { name: "開始今天的練習" }).click();
     const toggle = page.locator(".td-picker-toggle");
@@ -437,35 +535,42 @@ for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, 
     const folded = await until(() => text(toggle), (value) => value.includes("・真波"), 15000);
     results[`${where}-newest`] = folded;
     if (!folded.includes("・真波")) fail(`${where}: the folded row reads 「${folded}」, no ・真波`);
+    // B1: folded, the swap waits behind 看／改, so the row of the day and the stocks is all there is above the plan.
     const swap = page.getByRole("button", { name: "改用平常預設" });
-    if (!(await swap.isVisible())) fail(`${where}: no 改用平常預設 on the folded picker`);
-    // desk-guest's rule: on phones the start button is on the plan's first screen (one tap from the lobby to 09:00).
-    // The tab dock covers the bottom of the screen, so where it starts is kept too.
-    const startButton = page.getByRole("button", { name: "用這個計畫開始" });
-    const box = await startButton.boundingBox();
-    const dock = await page.locator("nav.td-dock").first().boundingBox().catch(() => null);
-    results[`${where}-start`] = { bottom: box && Math.round(box.y + box.height), dockTop: dock && Math.round(dock.y), screen: viewport.height };
-    if (!box || box.y + box.height > viewport.height) fail(`B1: ${where}: the start button is below the plan's first screen (bottom ${box && Math.round(box.y + box.height)}px of ${viewport.height})`);
-    // The tab dock covering the button is older than this feature (the plain guest's button is under it too on small
-    // phones), so it stays a note.
-    else if (dock && box.y + box.height > dock.y) note(`${where} (pre-existing): the start button's bottom (${Math.round(box.y + box.height)}px) is under the tab dock (from ${Math.round(dock.y)}px)`);
-    const swapBox = await swap.boundingBox();
-    if (swapBox && swapBox.height < 44) fail(`${where}: 改用平常預設 is ${Math.round(swapBox.height)}px tall, under 44px`);
+    if (await swap.isVisible()) fail(`B1: ${where}: 改用平常預設 shows on the folded picker (it belongs behind 看／改)`);
+    await startOnFirstScreen(page, `${where}-due`, viewport.height);
     if ((await overflow(page)) > 0) fail(`${where}: the plan scrolls sideways by ${await overflow(page)}px`);
     await page.screenshot({ path: `${out}${where}-2-picker-folded.png` });
+    // Behind 看／改: the note, then the swap (44px at least).
+    await toggle.first().click();
+    await swap.waitFor({ timeout: 5000 }).catch(() => fail(`${where}: no 改用平常預設 behind 看／改`));
+    const swapBox = await swap.boundingBox().catch(() => null);
+    results[`${where}-swapHeight`] = swapBox && Math.round(swapBox.height);
+    if (swapBox && swapBox.height < 44) fail(`${where}: 改用平常預設 is ${Math.round(swapBox.height)}px tall, under 44px`);
+    if ((await overflow(page)) > 0) fail(`${where} 看／改: the plan scrolls sideways`);
+    await swap.scrollIntoViewIfNeeded().catch(() => undefined);
+    await page.screenshot({ path: `${out}${where}-2b-picker-open.png` });
+    await toggle.first().click();
 
-    // 10/21 on a phone: the usual default; the line sits behind 看／改.
+    // 10/21 on a phone: the usual default; folded, one short line says when the list starts (B2).
     await chooseDay(page, "2026-10-21");
     const plain = await text(toggle);
     if (plain.includes("・真波")) fail(`${where} 10/21: the folded row says ・真波 on the day the list does not count`);
-    const lineShown = await page.locator(".td-picker-truewave-line").first().isVisible().catch(() => false);
-    results[`${where}-1021-lineFolded`] = lineShown;
-    if (!lineShown) fail(`B2: ${where} 10/21: folded, the row reads 「${plain}」 and 「${LATER_LINE}」 shows only after 看／改`);
+    const short = page.locator(".td-picker-truewave-short").first();
+    const shortShown = await short.isVisible().catch(() => false);
+    const shortText = await text(short);
+    const shortBox = await short.boundingBox().catch(() => null);
+    results[`${where}-1021-short`] = { shown: shortShown, text: shortText, height: shortBox && Math.round(shortBox.height) };
+    if (!shortShown || shortText !== LATER_SHORT) fail(`B2: ${where} 10/21: folded, the row reads 「${plain}」 and the short line is 「${shortText}」, not 「${LATER_SHORT}」`);
+    else if (shortBox && shortBox.height > 24) note(`${where} 10/21: the short line wraps (${Math.round(shortBox.height)}px)`);
+    await startOnFirstScreen(page, `${where}-notDue`, viewport.height);
+    if ((await overflow(page)) > 0) fail(`${where} 10/21: the plan scrolls sideways`);
     await page.screenshot({ path: `${out}${where}-3-picker-1021-folded.png` });
     await toggle.first().click();
     const lineBox = page.locator(".td-picker-truewave-line").first();
     const line = await text(lineBox);
     if (!line.startsWith(LATER_LINE)) fail(`${where} 10/21 看／改: the line is 「${line}」`);
+    if (await short.isVisible().catch(() => false)) fail(`${where} 10/21 看／改: the short line stays beside the full one`);
     if ((await overflow(page)) > 0) fail(`${where} 10/21 看／改: scrolls sideways`);
     await lineBox.scrollIntoViewIfNeeded().catch(() => undefined);
     await page.screenshot({ path: `${out}${where}-4-picker-1021-open.png` });
@@ -478,10 +583,13 @@ for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, 
     await page.locator(".td-picker-note").first().scrollIntoViewIfNeeded().catch(() => undefined);
     await page.screenshot({ path: `${out}${where}-5-picker-1022-open.png` });
 
-    // The guest's /truewave on a phone.
+    // The guest's /truewave on a phone: the sign-up block comes first.
     await page.goto(state.appBase + "/truewave", { waitUntil: "domcontentloaded" });
     await page.locator("li.academy-card").first().waitFor({ timeout: 15000 });
     if ((await overflow(page)) > 0) fail(`${where}: the guest's /truewave scrolls sideways`);
+    const phoneKeyTop = await topOf(page, 'section[aria-label="真波金鑰"]');
+    results[`${where}-guestKeyBlockTop`] = phoneKeyTop;
+    if (phoneKeyTop === null || phoneKeyTop > viewport.height) fail(`B7: ${where}: the guest's key block starts ${phoneKeyTop}px down, below the first screen`);
     await sweep(page, `${where} guest /truewave`);
     await page.screenshot({ path: `${out}${where}-6-truewave-guest.png` });
 
@@ -489,14 +597,103 @@ for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, 
     await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
     const notice = page.getByRole("complementary", { name: "真波清單提示" });
     await notice.waitFor({ timeout: 10000 }).catch(() => fail(`${where}: no truewave notice in the lobby after the import`));
+    const noticeText = await text(notice.locator("a"));
+    if (noticeText !== NOTICE) fail(`${where}: the lobby notice is 「${noticeText}」`);
     const noticeBox = await notice.boundingBox().catch(() => null);
     const close = await notice.getByRole("button", { name: "關閉" }).boundingBox().catch(() => null);
-    results[`${where}-lobbyNotice`] = { top: noticeBox && Math.round(noticeBox.y), closeHeight: close && Math.round(close.height) };
-    if (noticeBox && noticeBox.y + noticeBox.height > viewport.height) fail(`B3: ${where}: after the import the lobby's truewave notice starts ${Math.round(noticeBox.y)}px down, below the first screen (${viewport.height}px)`);
-    if (close && close.height < 44) note(`${where}: the notice's 關閉 is ${Math.round(close.height)}px tall (phones want 44px)`);
+    results[`${where}-lobbyNotice`] = { top: noticeBox && Math.round(noticeBox.y), bottom: noticeBox && Math.round(noticeBox.y + noticeBox.height), closeHeight: close && Math.round(close.height) };
+    if (!noticeBox || noticeBox.y + noticeBox.height > viewport.height) fail(`B3: ${where}: after the import the lobby's truewave notice ends ${noticeBox && Math.round(noticeBox.y + noticeBox.height)}px down, below the first screen (${viewport.height}px)`);
+    if (close && close.height < 44) fail(`${where}: the notice's 關閉 is ${Math.round(close.height)}px tall (phones want 44px)`);
     if ((await overflow(page)) > 0) fail(`${where}: the lobby scrolls sideways after the import`);
-    await notice.scrollIntoViewIfNeeded().catch(() => undefined);
     await page.screenshot({ path: `${out}${where}-7-lobby-notice.png` });
+  } catch (error) {
+    fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
+  }
+  await context.close();
+}
+
+// ── A plain student (no link): nothing of 真波 anywhere, the start button where it always was ─────────────────────
+for (const viewport of mode === "day" ? PHONES.filter((phone) => phone.name !== "390") : []) {
+  const where = `plain-${viewport.name}`;
+  const context = await phoneContext(viewport);
+  const page = await context.newPage();
+  guard(page, where);
+  try {
+    await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+    await page.getByLabel("教室入場碼", { exact: true }).fill(state.gateCode);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "進入教室" }).click();
+    await page.getByRole("link", { name: "開始今天的練習" }).waitFor({ timeout: 20000 });
+    await page.waitForTimeout(1500);
+    const lobbyText = await page.locator("body").innerText();
+    if (lobbyText.includes("真波")) fail(`${where}: a plain student's lobby mentions 真波`);
+    await page.getByRole("link", { name: "開始今天的練習" }).click();
+    await page.locator(".td-picker-toggle").first().waitFor({ timeout: 20000 });
+    await page.waitForTimeout(1500);
+    const planText = await page.locator("body").innerText();
+    if (planText.includes("真波")) fail(`${where}: a plain student's plan mentions 真波`);
+    await startOnFirstScreen(page, where, viewport.height);
+    await page.screenshot({ path: `${out}${where}-plan.png` });
+  } catch (error) {
+    fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
+    await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
+  }
+  await context.close();
+}
+
+// ── Evening: the link tapped at 20:00 on the newest lesson day (server pinned to 2026-10-27T20:00+08:00) ───────────
+const EVENING_SHORT = "你的真波清單 10/28（三）起才會用";
+const EVENING_LINE = "你的真波清單從 10/28（三）的教材起才會用（預計收盤後約 17:30 上架）";
+const EVENING_NOTICE = "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/28（三）收盤後約 17:30 教材上架，開局就會預設用這份清單。";
+for (const viewport of mode === "evening" ? [...PHONES, { name: "1366", width: 1366, height: 900, desktop: true }] : []) {
+  const where = `evening-${viewport.name}`;
+  const context = viewport.desktop
+    ? await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } })
+    : await phoneContext(viewport);
+  const page = await context.newPage();
+  guard(page, where);
+  try {
+    await arrive(page, where);
+    await page.screenshot({ path: `${out}${where}-1-lobby.png` });
+    await page.getByRole("link", { name: "開始今天的練習" }).click();
+    await page.locator(".td-picker").first().waitFor({ timeout: 20000 });
+    const date = await page.locator('select[aria-label="練習日期"]').first().evaluate((menu) => menu.selectedOptions[0]?.textContent ?? "");
+    results[`${where}-date`] = date;
+    if (!date.startsWith("10/27")) fail(`${where}: the plan opened on 「${date}」, not the newest day 10/27`);
+    if (viewport.desktop) {
+      const line = await until(() => text(page.locator(".td-picker-truewave-line")), (value) => value === EVENING_LINE, 15000);
+      results[`${where}-line`] = line;
+      if (line !== EVENING_LINE) fail(`${where}: the plan's line is 「${line}」, not 「${EVENING_LINE}」`);
+    } else {
+      // B2: folded, the member sees right away why the 20 usual stocks are there.
+      const short = await until(() => text(page.locator(".td-picker-truewave-short")), (value) => value === EVENING_SHORT, 15000);
+      const box = await page.locator(".td-picker-truewave-short").first().boundingBox().catch(() => null);
+      results[`${where}-short`] = { text: short, top: box && Math.round(box.y), height: box && Math.round(box.height) };
+      if (short !== EVENING_SHORT) fail(`B2: ${where}: folded, the plan's short line is 「${short}」, not 「${EVENING_SHORT}」`);
+      if (!box || box.y + box.height > viewport.height) fail(`B2: ${where}: the short line is not on the plan's first screen`);
+      await startOnFirstScreen(page, where, viewport.height);
+    }
+    results[`${where}-truewaveOnScreen`] = await truewaveOnScreen(page);
+    if (!results[`${where}-truewaveOnScreen`]) fail(`B2: ${where}: no 真波 on the plan's first screen`);
+    await page.screenshot({ path: `${out}${where}-2-plan.png` });
+    if (!viewport.desktop) {
+      await page.locator(".td-picker-toggle").first().click();
+      const line = page.locator(".td-picker-truewave-line").first();
+      if ((await text(line)) !== EVENING_LINE) fail(`${where} 看／改: the line is 「${await text(line)}」`);
+      await line.scrollIntoViewIfNeeded().catch(() => undefined);
+      await page.screenshot({ path: `${out}${where}-3-plan-open.png` });
+    }
+    await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+    const notice = page.getByRole("complementary", { name: "真波清單提示" });
+    await notice.waitFor({ timeout: 10000 }).catch(() => fail(`${where}: no truewave notice in the lobby`));
+    const noticeText = await text(notice.locator("a"));
+    const noticeBox = await notice.boundingBox().catch(() => null);
+    results[`${where}-notice`] = { text: noticeText, bottom: noticeBox && Math.round(noticeBox.y + noticeBox.height) };
+    if (noticeText !== EVENING_NOTICE) fail(`${where}: the lobby notice is 「${noticeText}」`);
+    if (!noticeBox || noticeBox.y + noticeBox.height > viewport.height) fail(`B3: ${where}: the lobby notice is not on the first screen`);
+    if ((await overflow(page)) > 0) fail(`${where}: the lobby scrolls sideways`);
+    await page.screenshot({ path: `${out}${where}-4-lobby-notice.png` });
   } catch (error) {
     fail(`${where}: flow stopped: ${error.message.split("\n")[0]}`);
     await page.screenshot({ path: `${out}${where}-error.png`, fullPage: true }).catch(() => {});
@@ -505,18 +702,23 @@ for (const viewport of [{ name: "390", width: 390, height: 844, iphone: true }, 
 }
 await browser.close();
 
-// truewave saw, during this run only: no call before a key was pasted, one 401 for the stopped key, at least one 200 for
-// the good key, nothing else.
 const all = (await truewaveCalls()).slice(callsAtStart);
 results.truewaveCalls = { atStart: callsAtStart, thisRun: all.map((line) => line.replace(/^\S+ /, "")) };
 // Only the list endpoint counts; a stray probe of another path on the port (seen once: GET /api/health) is noted.
 const calls = all.filter((line) => line.includes(" /api/ext/watchlist "));
 if (calls.length !== all.length) note(`the fake truewave port also got: ${all.filter((line) => !calls.includes(line)).map((line) => line.replace(/^\S+ /, "")).join(" | ")}`);
-if (callsBeforeKey !== 0) fail(`truewave got ${callsBeforeKey} calls before any key was pasted (link import, guest and lobby syncs must not call it)`);
-const stoppedCalls = calls.filter((line) => line.includes("stopped-key -> 401")).length;
-if (stoppedCalls !== 1) fail(`truewave got the stopped key ${stoppedCalls} times in this run, not once`);
-if (!calls.some((line) => line.includes("good-key -> 200"))) fail("truewave never got the good key");
-if (calls.some((line) => /other-key|no-key/.test(line))) fail(`truewave got a call without a well-formed key: ${calls.filter((line) => /other-key|no-key/.test(line)).join(" | ")}`);
+if (mode === "evening") {
+  // Nobody pastes a key in the evening walk: links, guests and lobby syncs never call truewave.
+  if (calls.length) fail(`truewave got ${calls.length} calls in the evening walk, where nobody has a key`);
+} else {
+  // truewave saw, during this run only: no call before a key was pasted, one 401 for the stopped key, at least one 200
+  // for the good key, nothing else.
+  if (callsBeforeKey !== 0) fail(`truewave got ${callsBeforeKey} calls before any key was pasted (link import, guest and lobby syncs must not call it)`);
+  const stoppedCalls = calls.filter((line) => line.includes("stopped-key -> 401")).length;
+  if (stoppedCalls !== 1) fail(`truewave got the stopped key ${stoppedCalls} times in this run, not once`);
+  if (!calls.some((line) => line.includes("good-key -> 200"))) fail("truewave never got the good key");
+  if (calls.some((line) => /other-key|no-key/.test(line))) fail(`truewave got a call without a well-formed key: ${calls.filter((line) => /other-key|no-key/.test(line)).join(" | ")}`);
+}
 
 // 6 (files). The runtime (database, logs) never holds the key in clear or truewave's user.
 const needles = Object.entries(SECRETS).map(([name, secret]) => [name, Buffer.from(secret)]);

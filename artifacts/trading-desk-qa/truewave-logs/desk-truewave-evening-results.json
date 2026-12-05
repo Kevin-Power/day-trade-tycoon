@@ -1,0 +1,78 @@
+{
+ "failures": [],
+ "notes": [
+  "evening-375 (pre-existing): the start button's bottom (637px) is under the tab dock (from 606px)",
+  "evening-320 (pre-existing): the start button's bottom (637px) is under the tab dock (from 579px)"
+ ],
+ "results": {
+  "responsesScanned": 324,
+  "apiResponsesScanned": 60,
+  "evening-390-pendingTop": 204,
+  "evening-390-date": "10/27 早盤",
+  "evening-390-short": {
+   "text": "你的真波清單 10/28（三）起才會用",
+   "top": 185,
+   "height": 17
+  },
+  "evening-390-start": {
+   "bottom": 637,
+   "dockTop": 783,
+   "screen": 844
+  },
+  "evening-390-truewaveOnScreen": true,
+  "evening-390-notice": {
+   "text": "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/28（三）收盤後約 17:30 教材上架，開局就會預設用這份清單。",
+   "bottom": 341
+  },
+  "evening-375-pendingTop": 204,
+  "evening-375-date": "10/27 早盤",
+  "evening-375-short": {
+   "text": "你的真波清單 10/28（三）起才會用",
+   "top": 185,
+   "height": 17
+  },
+  "evening-375-start": {
+   "bottom": 637,
+   "dockTop": 606,
+   "screen": 667
+  },
+  "evening-375-truewaveOnScreen": true,
+  "evening-375-notice": {
+   "text": "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/28（三）收盤後約 17:30 教材上架，開局就會預設用這份清單。",
+   "bottom": 365
+  },
+  "evening-320-pendingTop": 256,
+  "evening-320-date": "10/27 早盤",
+  "evening-320-short": {
+   "text": "你的真波清單 10/28（三）起才會用",
+   "top": 185,
+   "height": 17
+  },
+  "evening-320-start": {
+   "bottom": 637,
+   "dockTop": 579,
+   "screen": 640
+  },
+  "evening-320-truewaveOnScreen": true,
+  "evening-320-notice": {
+   "text": "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/28（三）收盤後約 17:30 教材上架，開局就會預設用這份清單。",
+   "bottom": 417
+  },
+  "evening-1366-pendingTop": 108,
+  "evening-1366-date": "10/27 早盤",
+  "evening-1366-line": "你的真波清單從 10/28（三）的教材起才會用（預計收盤後約 17:30 上架）",
+  "evening-1366-truewaveOnScreen": true,
+  "evening-1366-notice": {
+   "text": "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/28（三）收盤後約 17:30 教材上架，開局就會預設用這份清單。",
+   "bottom": 201
+  },
+  "truewaveCalls": {
+   "atStart": 6,
+   "thisRun": []
+  },
+  "runtimeFiles": {
+   "scanned": 1741,
+   "unreadable": 0
+  }
+ }
+}

@@ -1,0 +1,212 @@
+{
+ "failures": [],
+ "notes": [
+  "375-due (pre-existing): the start button's bottom (616px) is under the tab dock (from 606px)",
+  "375-notDue (pre-existing): the start button's bottom (637px) is under the tab dock (from 606px)",
+  "320-due (pre-existing): the start button's bottom (616px) is under the tab dock (from 579px)",
+  "320-notDue (pre-existing): the start button's bottom (637px) is under the tab dock (from 579px)",
+  "plain-375 (pre-existing): the start button's bottom (616px) is under the tab dock (from 606px)",
+  "plain-320 (pre-existing): the start button's bottom (616px) is under the tab dock (from 579px)"
+ ],
+ "results": {
+  "responsesScanned": 676,
+  "apiResponsesScanned": 133,
+  "1366-pendingTop": 108,
+  "msClickToPicker": 348,
+  "firstDayTitles": [
+   "預設：你的真波觀察清單（10/21 收到，2 檔）"
+  ],
+  "msPickerToTruewaveTitle": 0,
+  "line1021": "你的真波清單從 10/22（四）的教材起才會用（預計收盤後約 17:30 上架）",
+  "title1022": "預設：你的真波觀察清單（10/21 收到，2 檔）",
+  "chosen1022": {
+   "count": "已選 2 檔",
+   "codes": [
+    "2330",
+    "3037"
+   ]
+  },
+  "standard1022": {
+   "count": "已選 20 檔",
+   "title": "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下",
+   "expected": 20,
+   "expectedTitle": "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下"
+  },
+  "run": {
+   "lessonId": "fubon-20261022-am",
+   "cursor": 1,
+   "codes": 20
+  },
+  "notice": "已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 10/22（四）收盤後約 17:30 教材上架，開局就會預設用這份清單。",
+  "1366-lobbyNotice": {
+   "top": 87
+  },
+  "lobbyCard": "真波股研觀察清單 2 檔看清單／設定金鑰",
+  "guestPage": [
+   "2330 台積電上市本站10/22 起可練",
+   "3037 欣興上市本站10/22 起可練"
+  ],
+  "guestPageSignUp": "/login?mode=up&next=/truewave",
+  "guestPageOrder": {
+   "keyBlock": 144,
+   "firstCard": 318
+  },
+  "afterSignUp": 2,
+  "accountPageOrder": {
+   "keyBox": 144,
+   "firstCard": 350,
+   "screen": 900
+  },
+  "keyedCards": {
+   "2330": "2330 台積電上市本站10/22 起可練加入時間10/20 14:12，加入時收盤 1450（10/17）收盤—漲跌幅",
+   "3037": "3037 欣興上市本站10/22 起可練加入時間10/21 09:05，加入時收盤 172.5（10/20）收盤189.",
+   "6488": "6488 環球晶上櫃本站本站沒有行情加入時間10/19 21:30，加入時收盤 455（10/17）收盤448.5漲跌幅",
+   "00878": "00878 國泰永續高股息上市本站本站沒有行情加入時間10/18 10:00，加入時收盤 21.35（10/17）收盤2"
+  },
+  "nullRows": {
+   "2330": {
+    "本站": "10/22 起可練",
+    "加入時間": "10/20 14:12，加入時收盤 1450（10/17）",
+    "收盤": "—",
+    "漲跌幅": "—",
+    "張數": "—",
+    "漲停": "不知道",
+    "加入後漲跌": "—（未還原除權息）",
+    "備註": "法說會後看量",
+    "可當沖": "是",
+    "處置中": "否",
+    "即將處置": "否",
+    "有個股期貨": "是"
+   },
+   "6488": {
+    "本站": "本站沒有行情",
+    "加入時間": "10/19 21:30，加入時收盤 455（10/17）",
+    "收盤": "448.5",
+    "漲跌幅": "-1.43%",
+    "張數": "2,140 張",
+    "漲停": "否",
+    "加入後漲跌": "-1.43%（未還原除權息）",
+    "備註": "上櫃，看看就好",
+    "可當沖": "不知道",
+    "處置中": "不知道",
+    "即將處置": "不知道",
+    "有個股期貨": "不知道"
+   }
+  },
+  "keyStatus": "已設定，上次同步 10/21 20:00",
+  "source": "資料來源：真波股研（10/21 收盤後）真波更新 10/21 19:42",
+  "keyedPageOrder": {
+   "keyBox": 140,
+   "firstCard": 462
+  },
+  "accountLobbyCard": "真波股研觀察清單 4 檔看清單／設定金鑰",
+  "accountLobbyGuestNotice": 0,
+  "keyedPicker": {
+   "title": "預設：你的真波觀察清單（10/21 收到，2 檔）",
+   "detail": "清單 4 檔：2 檔本站沒有行情",
+   "chosen": [
+    "2330",
+    "3037"
+   ]
+  },
+  "keyedLink": {
+   "notice": "已從真波同步 4 檔",
+   "source": "key",
+   "items": 4,
+   "calls": 0
+  },
+  "390-pendingTop": 204,
+  "390-newest": "股票 2 檔・真波 · 看／改",
+  "390-due-start": {
+   "bottom": 616,
+   "dockTop": 783,
+   "screen": 844
+  },
+  "390-swapHeight": 44,
+  "390-1021-short": {
+   "shown": true,
+   "text": "你的真波清單 10/22（四）起才會用",
+   "height": 17
+  },
+  "390-notDue-start": {
+   "bottom": 637,
+   "dockTop": 783,
+   "screen": 844
+  },
+  "390-guestKeyBlockTop": 144,
+  "390-lobbyNotice": {
+   "top": 187,
+   "bottom": 341,
+   "closeHeight": 44
+  },
+  "375-pendingTop": 204,
+  "375-newest": "股票 2 檔・真波 · 看／改",
+  "375-due-start": {
+   "bottom": 616,
+   "dockTop": 606,
+   "screen": 667
+  },
+  "375-swapHeight": 44,
+  "375-1021-short": {
+   "shown": true,
+   "text": "你的真波清單 10/22（四）起才會用",
+   "height": 17
+  },
+  "375-notDue-start": {
+   "bottom": 637,
+   "dockTop": 606,
+   "screen": 667
+  },
+  "375-guestKeyBlockTop": 144,
+  "375-lobbyNotice": {
+   "top": 187,
+   "bottom": 365,
+   "closeHeight": 44
+  },
+  "320-pendingTop": 256,
+  "320-newest": "股票 2 檔・真波 · 看／改",
+  "320-due-start": {
+   "bottom": 616,
+   "dockTop": 579,
+   "screen": 640
+  },
+  "320-swapHeight": 44,
+  "320-1021-short": {
+   "shown": true,
+   "text": "你的真波清單 10/22（四）起才會用",
+   "height": 17
+  },
+  "320-notDue-start": {
+   "bottom": 637,
+   "dockTop": 579,
+   "screen": 640
+  },
+  "320-guestKeyBlockTop": 175,
+  "320-lobbyNotice": {
+   "top": 239,
+   "bottom": 417,
+   "closeHeight": 44
+  },
+  "plain-375-start": {
+   "bottom": 616,
+   "dockTop": 606,
+   "screen": 667
+  },
+  "plain-320-start": {
+   "bottom": 616,
+   "dockTop": 579,
+   "screen": 640
+  },
+  "truewaveCalls": {
+   "atStart": 4,
+   "thisRun": [
+    "GET /api/ext/watchlist stopped-key -> 401",
+    "GET /api/ext/watchlist good-key -> 200"
+   ]
+  },
+  "runtimeFiles": {
+   "scanned": 1742,
+   "unreadable": 0
+  }
+ }
+}

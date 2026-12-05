@@ -1,0 +1,143 @@
+{
+ "day": {
+  "lessonId": "fubon-20261027-am",
+  "stocks": 88,
+  "defaults": 63,
+  "note": {
+   "title": "預設：前一交易日熱門當沖股（10/22 盤後）",
+   "detail": "名單 70 檔：上櫃 2 檔不在教材範圍，另 5 檔這天沒有可練習的資料"
+  }
+ },
+ "1366x900": {
+  "dates": [
+   "10/27 早盤",
+   "10/22 早盤",
+   "10/21 早盤"
+  ],
+  "fieldSizes": [
+   16,
+   16
+  ],
+  "afterRemoving": [
+   "2890"
+  ],
+  "added": 80,
+  "abandonedRecord": "10/27 早盤63 檔0已放棄"
+ },
+ "375x812": {
+  "dates": [
+   "10/27 早盤",
+   "10/22 早盤",
+   "10/21 早盤"
+  ],
+  "fieldSizes": [
+   16,
+   16
+  ],
+  "startBottom": 538,
+  "targets-picker": {
+   "dayMenu": 48,
+   "stocksButton": 48,
+   "remove": 44,
+   "add": 44,
+   "record": 48
+  },
+  "afterRemoving": [
+   "2890"
+  ],
+  "targets-review": {
+   "abandon": 44
+  },
+  "targets-confirm": {
+   "confirm": 44,
+   "cancel": 44
+  },
+  "abandonedRecord": "10/27 早盤63 檔0已放棄"
+ },
+ "375x812-senior": {
+  "dates": [
+   "10/27 早盤",
+   "10/22 早盤",
+   "10/21 早盤"
+  ],
+  "fieldSizes": [
+   16,
+   16
+  ],
+  "startBottom": 682,
+  "targets-picker": {
+   "dayMenu": 56,
+   "stocksButton": 56,
+   "remove": 56,
+   "add": 56,
+   "record": 61
+  },
+  "afterRemoving": [
+   "2890"
+  ],
+  "targets-review": {
+   "abandon": 56
+  },
+  "targets-confirm": {
+   "confirm": 56,
+   "cancel": 56
+  },
+  "abandonedRecord": "10/27 早盤63 檔0已放棄"
+ },
+ "guest-375": {
+  "note": "預設：成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下",
+  "defaults": [
+   "2308",
+   "1102",
+   "1326",
+   "1590",
+   "1605",
+   "2303",
+   "2317",
+   "2330",
+   "2353",
+   "2379",
+   "2382",
+   "2454",
+   "2492",
+   "2881",
+   "2885",
+   "2887",
+   "3037",
+   "3231",
+   "5876",
+   "6239"
+  ]
+ },
+ "retired": "mocked",
+ "retired-1366x900": {
+  "record": "10/5 舊課（已停用）5 檔-1,234未完成",
+  "heading": "10/5 舊課（已停用）"
+ },
+ "retired-375x812": {
+  "record": "10/5 舊課（已停用）5 檔-1,234未完成",
+  "heading": "10/5 舊課（已停用）"
+ },
+ "blocked-1366": {
+  "blockedRun": {
+   "id": "963c372c-d6d1-4f83-84b7-a041fee17ca1",
+   "lessonId": "fubon-20261021-am",
+   "date": "2026-10-21",
+   "revision": 2,
+   "message": "這幾檔這天的資料對不起來：1101，請改選其他股票"
+  },
+  "banner": "10/21早盤未完成的那一局暫時打不開：這幾檔這天的資料對不起來：1101，請改選其他股票放棄這局",
+  "record": {
+   "id": "963c372c-d6d1-4f83-84b7-a041fee17ca1",
+   "lessonId": "fubon-20261021-am",
+   "date": "2026-10-21",
+   "codes": 2,
+   "pnl": 0,
+   "reflected": false,
+   "abandoned": true,
+   "retired": false,
+   "completed": true
+  }
+ }
+}
+Lesson picker, records, 放棄這局 and retired runs: all checks pass.
