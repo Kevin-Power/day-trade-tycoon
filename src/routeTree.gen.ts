@@ -19,6 +19,7 @@ import { Route as MorningRouteImport } from './routes/morning'
 import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeacherRouteImport } from './routes/teacher'
+import { Route as TruewaveRouteImport } from './routes/truewave'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiClientErrorRouteImport } from './routes/api/client-error'
 import { Route as ApiClientPerfRouteImport } from './routes/api/client-perf'
@@ -88,6 +89,11 @@ const SetupRoute = SetupRouteImport.update({
 const TeacherRoute = TeacherRouteImport.update({
   id: '/teacher',
   path: '/teacher',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TruewaveRoute = TruewaveRouteImport.update({
+  id: '/truewave',
+  path: '/truewave',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TryRoute = TryRouteImport.update({
@@ -202,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -234,6 +241,7 @@ export interface FileRoutesByTo {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -267,6 +275,7 @@ export interface FileRoutesById {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -301,6 +310,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -333,6 +343,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -365,6 +376,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -398,6 +410,7 @@ export interface RootRouteChildren {
   ProgressRoute: typeof ProgressRoute
   SetupRoute: typeof SetupRoute
   TeacherRoute: typeof TeacherRoute
+  TruewaveRoute: typeof TruewaveRoute
   TryRoute: typeof TryRoute
   ApiClientErrorRoute: typeof ApiClientErrorRoute
   ApiClientPerfRoute: typeof ApiClientPerfRoute
@@ -490,6 +503,13 @@ declare module '@tanstack/react-router' {
       path: '/teacher'
       fullPath: '/teacher'
       preLoaderRoute: typeof TeacherRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/truewave': {
+      id: '/truewave'
+      path: '/truewave'
+      fullPath: '/truewave'
+      preLoaderRoute: typeof TruewaveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/try': {
@@ -646,6 +666,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProgressRoute: ProgressRoute,
   SetupRoute: SetupRoute,
   TeacherRoute: TeacherRoute,
+  TruewaveRoute: TruewaveRoute,
   TryRoute: TryRoute,
   ApiClientErrorRoute: ApiClientErrorRoute,
   ApiClientPerfRoute: ApiClientPerfRoute,
