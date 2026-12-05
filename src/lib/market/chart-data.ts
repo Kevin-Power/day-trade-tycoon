@@ -821,6 +821,14 @@ export function chartLabelLayers(
 
 const isGateKey = (key: string) => key.startsWith("gate-");
 
+/**
+ * The placed labels other marks keep clear of: every one but the 三關價's, which yield. A 過前高 tag is placed over a
+ * gate label rather than moved or left out, and the dashed levels (成本, 停利, 停損) and 前高 are not cut under one.
+ */
+export function labelsToKeepClear<T extends Pick<PlacedChartLabel, "keys">>(placed: readonly T[]): T[] {
+  return placed.filter((label) => !label.keys.every(isGateKey));
+}
+
 /** How important an in-plot label is, most first: 前高 and the levels (成本, 停利, 停損), the chart's own marks, then the 三關價. */
 function labelImportance(key: string): number {
   if (key.startsWith("swing-") || key.startsWith("level-")) return 0;

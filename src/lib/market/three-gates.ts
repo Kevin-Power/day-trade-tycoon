@@ -31,8 +31,10 @@ export function dayHighLow(rows: readonly (readonly number[])[]): { high: number
 }
 
 /**
- * The gates as chart levels. With a band (the fixed ±10% view) a gate outside previous × (1 ± band) is dropped;
- * without one (放大, K線) all three stay. A gate at or below 0 (a very wide range) is never drawn.
+ * The gates as chart levels. With a band a gate outside previous × (1 ± band) is dropped; without one all three stay.
+ * The desk's 江波圖 passes ±10% on both 江波 (±10%) and 放大 (the day cannot reach a gate beyond it, and 放大 stops at
+ * ±10%, so it would sit off the chart) and no band on K線, whose price range grows to hold all three. A gate at or
+ * below 0 (a very wide range) is never drawn.
  */
 export function gateLevels(
   gates: ThreeGates | null | undefined,

@@ -32,6 +32,7 @@ import {
   minuteColumnWidth,
   nearestTimePoint,
   placeBreakoutTags,
+  labelsToKeepClear,
   placeChartLabels,
   placedLabelRect,
   sessionExtremes,
@@ -560,13 +561,15 @@ function paint(
     ctx.restore();
     labelLayers = chartLabelLayers(placed, { band: band !== null });
   }
-  // Runs draw() with the 漲停／跌停 labels' boxes cut out of the clip (when there are any).
+  // Runs draw() with the under labels' boxes (漲停／跌停; every label at ±10% and 放大) cut out of the clip, when there
+  // are any. Not a 三關價 label's: it yields, so 成本, 停利, 停損 and 前高 run through it.
+  const cutOut = labelsToKeepClear(labelLayers.under);
   const clearOfUnderLabels = (draw: () => void) => {
-    if (!labelLayers.under.length) return draw();
+    if (!cutOut.length) return draw();
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
-    for (const item of labelLayers.under) ctx.rect(item.left, item.y - lineHeight / 2, item.width, lineHeight);
+    for (const item of cutOut) ctx.rect(item.left, item.y - lineHeight / 2, item.width, lineHeight);
     ctx.clip("evenodd");
     draw();
     ctx.restore();
@@ -844,7 +847,8 @@ function paint(
     const tags = placeBreakoutTags(
       [...breakoutMarks].reverse(),
       { width: ctx.measureText(text).width + 8, height: c.fontSize + 5 },
-      [...labelLayers.under, ...labelLayers.over].map((item) => placedLabelRect(item, lineHeight)),
+      // The 三關價 labels yield: a tag goes over one rather than move or be left out.
+      labelsToKeepClear([...labelLayers.under, ...labelLayers.over]).map((item) => placedLabelRect(item, lineHeight)),
       { left: padL, right: w - padR, top: padT, bottom: plotBottom },
     ).reverse();
     ctx.textAlign = "center";
