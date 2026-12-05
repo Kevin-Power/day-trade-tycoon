@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { monthDay, nextWeekday, taipeiDate } from "@/lib/truewave.ts";
 import {
-  answerText, importLine, isoStampText, keyProblemText, keyStatusText, listDate, lotsText, percentText,
-  setKeyProblemText, streakText,
+  KEY_WHERE, answerText, headerImportLine, isoStampText, keyBoxFirst, keyProblemText, keyStatusText, listDate, lotsText,
+  percentText, setKeyProblemText, streakText,
 } from "@/lib/truewave-view.ts";
 import type { TruewavePage } from "@/lib/truewave-api.server.ts";
 
@@ -168,7 +168,8 @@ function KeyBox({ page, onChanged }: { page: TruewavePage; onChanged: () => void
       ) : null}
       {problem ? <p className="mt-3 text-sm text-red-600" role="alert">{problem}</p> : null}
       {done ? <p className="mt-3 text-sm" role="status">{done}</p> : null}
-      <p className="mt-3 text-xs leading-6 text-muted">金鑰只存在本站伺服器，頁面不會再顯示它。</p>
+      <p className="mt-3 text-sm leading-6 text-muted">{KEY_WHERE}</p>
+      <p className="mt-1 text-xs leading-6 text-muted">金鑰只存在本站伺服器，頁面不會再顯示它。</p>
     </section>
   );
 }
@@ -179,12 +180,16 @@ export function TruewavePageView() {
   const signedIn = Boolean(user || guest);
   const [page, setPage] = useState<TruewavePage | null>(null);
   const [failed, setFailed] = useState(false);
+  // Where the key box sits is settled by the first load, so saving a key does not move it (and its 「已儲存」 line).
+  const [keyFirst, setKeyFirst] = useState<boolean | null>(null);
 
   const load = useCallback(async () => {
     try {
       const response = await fetch("/api/truewave", { credentials: "same-origin", cache: "no-store" });
       if (!response.ok) throw new Error("load");
-      setPage((await response.json()) as TruewavePage);
+      const next = (await response.json()) as TruewavePage;
+      setPage(next);
+      setKeyFirst((value) => value ?? keyBoxFirst(next));
       setFailed(false);
     } catch {
       setFailed(true);
@@ -233,6 +238,22 @@ export function TruewavePageView() {
 
   const withRemote = page.source === "key";
   const date = listDate(page.items);
+  const imported = headerImportLine(page.source, page.lastImport);
+  const keySection = page.guest ? (
+    <section className={BOX} aria-label="真波金鑰">
+      <p className="text-sm">註冊學員帳號後才能設定金鑰</p>
+      <a
+        href="/login?mode=up&next=/truewave"
+        className="academy-button-primary mt-3 inline-flex min-h-12 items-center justify-center rounded-xl px-5 text-base font-semibold"
+      >
+        註冊學員帳號
+      </a>
+      <p className="mt-3 text-sm leading-6 text-muted">{KEY_WHERE}</p>
+    </section>
+  ) : (
+    <KeyBox page={page} onChanged={() => void load()} />
+  );
+  // No working key yet: the key box comes before the list (B7); with one, it waits under the list.
   return shell(
     <>
       {page.items.length > 0 ? (
@@ -240,7 +261,7 @@ export function TruewavePageView() {
           <p className="text-sm">
             資料來源：真波股研{withRemote && date ? `（${monthDay(date)} 收盤後）` : ""}
           </p>
-          {page.lastImport ? <p className="text-sm text-muted">{importLine(page.lastImport)}</p> : null}
+          {imported ? <p className="text-sm text-muted">{imported}</p> : null}
           {page.remoteUpdatedAt ? (
             <p className="text-xs text-muted">真波更新 {isoStampText(page.remoteUpdatedAt)}</p>
           ) : null}
@@ -248,6 +269,7 @@ export function TruewavePageView() {
       ) : (
         <p className={BOX}>還沒有真波清單。從真波股研帶清單過來，或在下方貼上金鑰。</p>
       )}
+      {keyFirst !== false ? keySection : null}
       {page.items.length > 0 ? (
         <ul className="grid min-w-0 gap-3 sm:grid-cols-2">
           {page.items.map((item) => (
@@ -258,13 +280,7 @@ export function TruewavePageView() {
       <p className="text-xs leading-6 text-muted">
         真波的數字只在這一頁顯示，不會出現在交易台，避免練舊日期時洩題。
       </p>
-      {page.guest ? (
-        <section className={BOX} aria-label="真波金鑰">
-          <p className="text-sm">註冊學員帳號後才能設定金鑰</p>
-        </section>
-      ) : (
-        <KeyBox page={page} onChanged={() => void load()} />
-      )}
+      {keyFirst === false ? keySection : null}
     </>,
   );
 }

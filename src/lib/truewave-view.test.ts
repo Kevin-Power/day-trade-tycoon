@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  answerText, importLine, keyProblemText, keyStatusText, listDate, percentText, setKeyProblemText, stampText, streakText,
+  KEY_WHERE, answerText, headerImportLine, importLine, keyBoxFirst, keyProblemText, keyStatusText, listDate, percentText,
+  setKeyProblemText, stampText, streakText,
 } from "./truewave-view.ts";
 
 test("stampText shows Taipei time in any TZ", () => {
@@ -57,4 +58,20 @@ test("importLine and listDate", () => {
   assert.equal(importLine({ at, saved: 3, badFormat: 0, notHere: 0, full: false }), "12/05 14:02 收到 3 檔，略過 0 檔");
   assert.equal(listDate([{ latest: { date: "2026-12-03" } }, { latest: null }, { latest: { date: "2026-12-04" } }, {}]), "2026-12-04");
   assert.equal(listDate([{}]), null);
+});
+
+test("the header's 「收到 N 檔」 line describes only a list that came by link (B5)", () => {
+  const summary = { at: Date.parse("2026-10-21T12:00:00Z"), saved: 2, badFormat: 0, notHere: 1, full: false };
+  assert.equal(headerImportLine("link", summary), "10/21 20:00 收到 3 檔，略過 1 檔");
+  assert.equal(headerImportLine("key", summary), null, "a key sync replaced that list");
+  assert.equal(headerImportLine("link", null), null);
+  assert.equal(headerImportLine(null, null), null);
+});
+
+test("the key box comes before the list for anyone without a key, with where to find the key (B7)", () => {
+  assert.equal(KEY_WHERE, "金鑰在真波股研：觀察清單頁 › 接下單、看盤系統（API）› 複製");
+  assert.equal(keyBoxFirst({ guest: true, key: null }), true);
+  assert.equal(keyBoxFirst({ guest: false, key: null }), true);
+  assert.equal(keyBoxFirst({ guest: false, key: { status: "ok", checkedAt: 1, syncedAt: 1 } }), false);
+  assert.equal(keyBoxFirst({ guest: false, key: { status: "unauthorized", checkedAt: 1, syncedAt: null } }), true, "a refused key needs pasting again");
 });

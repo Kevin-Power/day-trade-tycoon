@@ -70,3 +70,19 @@ export function listDate(items: { latest?: { date: string | null } | null }[]): 
   }
   return best;
 }
+
+/** Where a member finds the key on 真波股研 (their Q2), said wherever the key box is. */
+export const KEY_WHERE = "金鑰在真波股研：觀察清單頁 › 接下單、看盤系統（API）› 複製";
+
+/** The page header's 「收到 N 檔，略過 k 檔」: only about a list that came by link, never over a list a key replaced. */
+export function headerImportLine(source: "link" | "key" | null, lastImport: ImportSummary | null): string | null {
+  return source === "link" && lastImport ? importLine(lastImport) : null;
+}
+
+/**
+ * The key box goes above the list when there is no working key to show (a guest, an account without one, or one
+ * truewave refused): a member sent by 真波's 「到當沖大富翁貼上金鑰」 finds it without scrolling past up to 200 cards.
+ */
+export function keyBoxFirst(page: { guest: boolean; key: KeyStateView | null }): boolean {
+  return page.guest || page.key === null || page.key.status === "unauthorized";
+}
