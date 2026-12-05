@@ -436,7 +436,30 @@ test("no previous day, no gates", () => fixture(async (dir) => {
   assert.equal((await buildRunSource(dir, "2026-10-22", ["2881"])).catalog.symbols[0].gates, null);
 }));
 
-test("sourceHash changes when the ticks manifest changes",() => fixture(async (dir) => {
+test("gates the day before's file could not give are read again after the retry window; gates found are kept", () => fixture(async (dir) => {
+  let now = 1_000_000;
+  setLessonClock(() => now);
+  await writeDay(dir, "2026-10-26", SIX);
+  await writeDay(dir, "2026-10-27", SIX);
+  const file = join(dir, "days/2026-10-26/symbols/2330.json.gz");
+  const gatesOf = async () => (await buildRunSource(dir, "2026-10-27", ["2330"])).catalog.symbols[0].gates;
+  // The day before's file of 2330 cannot be read for a moment (it comes back the same, so the day's version is too).
+  await rename(file, file + ".away");
+  assert.equal(await gatesOf(), null);
+  await rename(file + ".away", file);
+  now += NEGATIVE_RETRY_MS - 1;
+  assert.equal(await gatesOf(), null, "none is kept for the retry window");
+  now += 1;
+  const found = await gatesOf();
+  assert.ok(found, "read again after the retry window");
+  // Gates found are kept for the version: the file going away later does not take them, however long after.
+  await rename(file, file + ".away");
+  now += 10 * NEGATIVE_RETRY_MS;
+  assert.deepEqual(await gatesOf(), found);
+  await rename(file + ".away", file);
+}));
+
+test("sourceHash changes when the ticks manifest changes", () => fixture(async (dir) => {
   await writeDay(dir, "2026-10-28", SIX);
   const manifestPath = join(dir, "ticks/2026-10-28/manifest.json");
   const daySha = JSON.parse(await readFile(join(dir, "index.json"), "utf8")).days[0].manifestSha256 as string;

@@ -548,31 +548,24 @@ function stockBreakouts(dir: string, ref: DayRef, core: DayCore, code: string): 
 
 // ── 三關價: the previous trading day's whole-day high and low (2026-12-06) ───────────────────────────────────────
 
-const gatesCache = new Lru<Versioned<Promise<ThreeGates | null>>>(BREAKOUTS_KEPT);
+const gatesCache = new Lru<Retried<ThreeGates | null>>(BREAKOUTS_KEPT);
 
 /**
  * The 三關價 of a stock from the previous full-market day's bars (all day, 09:00–13:30); null when there is no
- * previous day, the stock has no bars there, or the file cannot be read. Kept per (previous day, stock) and version;
- * a read that failed is not kept.
+ * previous day, the stock has no bars or no trade minute there, or the file cannot be read. readSymbolBars turns a
+ * read that failed into null as well, so the two cannot be told apart: gates found are kept per (previous day, stock)
+ * and version, but a null only for NEGATIVE_RETRY_MS (`retried`), so a file that could not be read for a moment
+ * gives the stock its gates on a later run instead of none for the whole day version. A stock with truly nothing
+ * there costs one read of its file a minute.
  */
 function stockGates(dir: string, ref: DayRef, code: string): Promise<ThreeGates | null> {
   const previous = ref.previousDays.at(-1);
   if (!previous) return Promise.resolve(null);
-  const key = stockKey(previous, code);
-  const cached = gatesCache.get(key);
-  if (cached?.version === ref.version) return cached.value;
-  const entry: Versioned<Promise<ThreeGates | null>> = {
-    version: ref.version,
-    value: readSymbolBars(dir, previous, code).then((rows) => {
-      const range = rows ? dayHighLow(rows) : null;
-      return range ? threeGates(range.high, range.low) : null;
-    }),
-  };
-  entry.value.catch(() => {
-    if (gatesCache.get(key) === entry) gatesCache.delete(key);
-  });
-  gatesCache.set(key, entry);
-  return entry.value.catch(() => null);
+  return retried(gatesCache, stockKey(previous, code), ref.version, async () => {
+    const rows = await readSymbolBars(dir, previous, code);
+    const range = rows ? dayHighLow(rows) : null;
+    return range ? threeGates(range.high, range.low) : null;
+  }).catch(() => null);
 }
 
 const focuses = new Lru<Versioned<Promise<string | null>>>(FOCUS_KEPT);
