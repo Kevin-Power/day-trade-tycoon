@@ -186,10 +186,11 @@ async function withTruewave(sql: Sql, userId: string, market: MorningMarket, pic
   const list = await readTruewaveList(sql, userId);
   if (!list?.items.length) return picker;
   const { due, later } = splitForLesson(list.items, picker.date);
-  const choice = due.length ? await market.truewave(picker.date, due) : { codes: [], focus: null };
+  const choice = due.length ? await market.truewave(picker.date, due) : { codes: [], focus: null, over: 0 };
   return overlayTruewave(picker, {
     due,
     picked: choice.codes,
+    over: choice.over,
     focus: choice.focus,
     total: list.items.length,
     later,

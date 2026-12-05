@@ -676,30 +676,28 @@ export async function lessonPicker(
 /**
  * The stocks of a learner's 真波 list a run can start on, on an open lesson day: 4-digit 上市 codes the picker offers,
  * through the strict check (like the 當沖 list's), by code and at most MAX_RUN_CODES; with the 主角股 worked out
- * among them as for the day's default, within FOCUS_WAIT_MS. Nothing (and no focus) on a day that is not open.
- * `codes` are the list's codes due on `date`; only the ones that can be kept are read, a batch at a time.
+ * among them as for the day's default, within FOCUS_WAIT_MS. `over`: how many more passed both but are past the cap
+ * (ruling R9: the picker says so instead of counting them as having no data, so every candidate is checked). Nothing
+ * (and no focus) on a day that is not open. `codes` are the list's codes due on `date`.
  */
 export async function truewaveChoice(
   dir: string,
   date: string,
   codes: readonly string[],
-): Promise<{ codes: string[]; focus: string | null }> {
+): Promise<{ codes: string[]; focus: string | null; over: number }> {
   const day = await openDay(dir, date);
-  if (!day) return { codes: [], focus: null };
+  if (!day) return { codes: [], focus: null, over: 0 };
   const { ref, core, details } = day;
   const base = await pickerBase(dir, ref, core, details);
   const candidates = [...new Set(codes)]
     .filter((code) => LISTED_CODE.test(code) && base.practisable.has(code) && !knownNotToAgree(ref, code))
     .sort(compareCodes);
-  const picked: string[] = [];
-  for (let at = 0; picked.length < MAX_RUN_CODES && at < candidates.length; at += MAX_RUN_CODES) {
-    const batch = candidates.slice(at, at + MAX_RUN_CODES);
-    const passed = await mapLimited(batch, READ_CONCURRENCY, (code) => passesStrictCheck(dir, ref, core, code));
-    for (const [index, code] of batch.entries()) if (passed[index] && picked.length < MAX_RUN_CODES) picked.push(code);
-  }
-  if (!picked.length) return { codes: [], focus: null };
+  const checked = await mapLimited(candidates, READ_CONCURRENCY, (code) => passesStrictCheck(dir, ref, core, code));
+  const passed = candidates.filter((_, index) => checked[index]);
+  const picked = passed.slice(0, MAX_RUN_CODES);
+  if (!picked.length) return { codes: [], focus: null, over: 0 };
   const focus = await within(recommendedFocus(dir, ref, core, base, picked), FOCUS_WAIT_MS, null);
-  return { codes: picked, focus: focus !== null && picked.includes(focus) ? focus : null };
+  return { codes: picked, focus: focus !== null && picked.includes(focus) ? focus : null, over: passed.length - picked.length };
 }
 
 /**

@@ -353,8 +353,8 @@ export class MorningMarket {
     return { ...catalog, note: { ...picker.note } };
   }
 
-  /** The stocks of a learner's 真波 list a run can start on that day, with their 主角股 (truewaveChoice). */
-  truewave(date: string, codes: readonly string[]): Promise<{ codes: string[]; focus: string | null }> {
+  /** The stocks of a learner's 真波 list a run can start on that day, their 主角股 and how many the cap cut (truewaveChoice). */
+  truewave(date: string, codes: readonly string[]): Promise<{ codes: string[]; focus: string | null; over: number }> {
     return this.#get(`truewave|${date}|${codes.join(",")}`, () => truewaveChoice(this.dir, date, codes));
   }
 

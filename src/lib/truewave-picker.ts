@@ -1,19 +1,23 @@
 // A learner's 真波股研 (Truewave) watch list laid over a lesson day's picker (design §3): from the lesson after the
 // list arrived it is the default 自選, with the day's usual list kept as the other choice; on the teacher's class day
 // the usual list stays and the watch list is the other choice. Pure and browser-safe: the picker the server shares
-// between requests goes in, a new one comes out, and nothing of the one that went in is ever changed.
+// between requests goes in, a new one comes out with its own lists (`symbols` stays the shared array, as dayPicker's
+// contract allows: nobody writes to it), and nothing of the one that went in is ever changed.
+import { MAX_RUN_CODES } from "./lessons/default-codes.ts";
 import type { LessonPicker, PickerFocus, PickerList } from "./lessons/types.ts";
 import { monthDay, nextWeekday, weekdayMark, type TruewaveItem } from "./truewave.ts";
 
 /**
  * What the server found of a learner's list for one lesson day `L`. `due`: the codes with fromDate < L. `picked`: those
- * of them practisable that day and through the strict check, by code, at most MAX_RUN_CODES. `focus`: the recommended
- * 主角股 among `picked` (null when none could be had in time). `total`: the codes on the list. `later`: the items not
- * due yet. `receivedDate`: the Taipei date the list was received ("YYYY-MM-DD").
+ * of them practisable that day and through the strict check, by code, at most MAX_RUN_CODES. `over`: how many more
+ * passed both but were cut by that cap. `focus`: the recommended 主角股 among `picked` (null when none could be had in
+ * time). `total`: the codes on the list. `later`: the items not due yet. `receivedDate`: the Taipei date the list was
+ * received ("YYYY-MM-DD"). The due codes with no data that day are `due − picked − over`.
  */
 export type TruewaveOverlay = {
   due: string[];
   picked: string[];
+  over: number;
   focus: string | null;
   total: number;
   later: TruewaveItem[];
@@ -55,9 +59,10 @@ const latest = (dates: readonly string[]): string => dates.reduce((a, b) => (b >
 function truewaveList(overlay: TruewaveOverlay): PickerList {
   const focus = overlay.focus !== null && overlay.picked.includes(overlay.focus) ? overlay.focus : null;
   const byCode = [...overlay.picked].sort();
-  const notHere = overlay.due.length - overlay.picked.length;
+  const notHere = overlay.due.length - overlay.picked.length - overlay.over;
   const parts: string[] = [];
   if (notHere > 0) parts.push(`${notHere} 檔本站沒有行情`);
+  if (overlay.over > 0) parts.push(`${overlay.over} 檔超過一局 ${MAX_RUN_CODES} 檔上限`);
   if (overlay.later.length > 0) {
     // Codes received on different days: the lesson from which every one of them counts.
     const from = nextWeekday(latest(overlay.later.map((item) => item.fromDate)));
@@ -75,18 +80,21 @@ function truewaveList(overlay: TruewaveOverlay): PickerList {
 }
 
 /**
- * The learner's picker for the day. Nothing due yet: the usual picker and a line naming the first lesson the list
- * counts on. Due but none practisable: the usual picker and a line saying so. Otherwise the watch list is the default
- * and the usual list the other choice, except on the teacher's class day, where it is the other way round.
+ * The learner's picker for the day. None of the list usable that day (nothing due, or nothing due practisable): the
+ * usual picker and a line, naming the first lesson the codes still to come count on when there are any (ruling R10),
+ * else saying none of the due ones has data. Otherwise the watch list is the default and the usual list the other
+ * choice, except on the teacher's class day, where it is the other way round.
  */
 export function overlayTruewave(base: LessonPicker, overlay: TruewaveOverlay): LessonPicker {
   const standard = listShown(base, "standard");
-  if (overlay.due.length === 0) {
-    if (overlay.later.length === 0) return showing(base, standard, undefined); // an empty list: nothing to say
-    const first = nextWeekday(earliest(overlay.later.map((item) => item.fromDate)));
-    return withLine(base, `你的真波清單從 ${monthDay(first)}${weekdayMark(first)}的教材起才會用（預計收盤後約 17:30 上架）`);
+  if (overlay.picked.length === 0) {
+    if (overlay.later.length > 0) {
+      const first = nextWeekday(earliest(overlay.later.map((item) => item.fromDate)));
+      return withLine(base, `你的真波清單從 ${monthDay(first)}${weekdayMark(first)}的教材起才會用（預計收盤後約 17:30 上架）`);
+    }
+    // An empty list has nothing to say.
+    return overlay.due.length > 0 ? withLine(base, NONE_PRACTISABLE) : showing(base, standard, undefined);
   }
-  if (overlay.picked.length === 0) return withLine(base, NONE_PRACTISABLE);
   const truewave = truewaveList(overlay);
   return base.focus?.by === "teacher" ? showing(base, standard, truewave) : showing(base, truewave, standard);
 }

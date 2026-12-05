@@ -616,21 +616,28 @@ test("truewaveChoice drops OTC, unknown and failing codes", () => fixture(async 
   ]);
   const asked = ["2882", "6488", "9999", "2454", "00878", "2883", "2886", "2330", "1101"];
   // By code; the 主角股 by the stocks' own 過前高 (none here, so the most traded of them).
-  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", asked), { codes: ["1101", "2330", "2454"], focus: "2330" });
-  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", [...asked, "2002"]), { codes: ["1101", "2002", "2330", "2454"], focus: "2002" });
-  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", ["6488", "9999"]), { codes: [], focus: null });
-  assert.deepEqual(await truewaveChoice(dir, "2026-10-29", ["2330"]), { codes: [], focus: null }, "not an open day");
-  assert.deepEqual(await truewaveChoice("", "2026-10-28", ["2330"]), { codes: [], focus: null });
+  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", asked), { codes: ["1101", "2330", "2454"], focus: "2330", over: 0 });
+  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", [...asked, "2002"]), { codes: ["1101", "2002", "2330", "2454"], focus: "2002", over: 0 });
+  assert.deepEqual(await truewaveChoice(dir, "2026-10-28", ["6488", "9999"]), { codes: [], focus: null, over: 0 });
+  assert.deepEqual(await truewaveChoice(dir, "2026-10-29", ["2330"]), { codes: [], focus: null, over: 0 }, "not an open day");
+  assert.deepEqual(await truewaveChoice("", "2026-10-28", ["2330"]), { codes: [], focus: null, over: 0 });
 }));
 
-test("truewaveChoice keeps the first 80 by code", () => fixture(async (dir) => {
+test("truewaveChoice keeps the first 80 by code and counts the practisable ones past them", () => fixture(async (dir) => {
   // 2301–2382: all 上市 (some 12xx codes are 上櫃 in the catalogue).
   const many = Array.from({ length: 82 }, (_, index): Stock => ({ code: String(2301 + index), tradeValue: 1_000 + index }));
-  await writeDay(dir, "2026-10-28", many);
-  const asked = many.map((stock) => stock.code).reverse();
+  const trades = defaultTrades(100);
+  const wrongVolume = barsFrom(trades).map((bar, index): MarketBarRow => (index === 1 ? [bar[0], bar[1], bar[2], bar[3], bar[4], bar[5] + 1, bar[6]] : bar));
+  await writeDay(dir, "2026-10-28", [
+    ...many,
+    { code: "2383", tradeValue: 1, trades, bars: wrongVolume }, // past the 80, but its data does not agree
+    { code: "2384", tradeValue: 1, complete: false }, // past the 80, not practisable
+  ]);
+  const asked = [...many.map((stock) => stock.code), "2383", "2384", "9999"].reverse();
   const choice = await truewaveChoice(dir, "2026-10-28", asked);
   assert.deepEqual(choice.codes, many.slice(0, 80).map((stock) => stock.code));
   assert.equal(choice.focus, "2380", "the most traded of the 80");
+  assert.equal(choice.over, 2, "2381 and 2382: practisable, through the strict check, past the cap");
 }));
 
 test("newestDayStocks lists the newest open day's listed stocks", () => fixture(async (dir) => {

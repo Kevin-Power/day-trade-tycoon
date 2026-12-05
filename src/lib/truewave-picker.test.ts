@@ -21,15 +21,16 @@ function basePicker(focus: PickerFocus | null = { code: "2330", by: "recommended
   };
 }
 
-/** Two due codes, both practisable, 3029 the recommended 主角股; nothing later. */
-const overlayOf = (over: Partial<TruewaveOverlay> = {}): TruewaveOverlay => ({
+/** Two due codes, both practisable, 3029 the recommended 主角股; nothing later, nothing past the cap. */
+const overlayOf = (changes: Partial<TruewaveOverlay> = {}): TruewaveOverlay => ({
   due: ["3029", "2454"],
   picked: ["2454", "3029"],
+  over: 0,
   focus: "3029",
   total: 2,
   later: [],
   receivedDate: "2026-12-05",
-  ...over,
+  ...changes,
 });
 
 test("overlay makes the truewave list the default", () => {
@@ -63,6 +64,23 @@ test("the detail counts codes without data and codes not yet due", () => {
   assert.equal(overlayTruewave(base, overlayOf({ total: 4, later: mixed })).note.detail, "清單 4 檔：2 檔要到 12/14 的教材起才算");
 });
 
+test("codes past the 80-a-run cap are counted apart from codes without data (R9)", () => {
+  const base = basePicker();
+  // 100 due: 80 picked, 15 more practisable past the cap, 5 with no data; and one still to come.
+  const due = Array.from({ length: 100 }, (_, index) => String(2301 + index));
+  const picked = due.slice(0, 80);
+  const later = [{ code: "2603", fromDate: "2026-12-07" }];
+  const picker = overlayTruewave(base, overlayOf({ due, picked, over: 15, focus: "2301", total: 101, later }));
+  assert.deepEqual(picker.note, {
+    title: "預設：你的真波觀察清單（12/05 收到，80 檔）",
+    detail: "清單 101 檔：5 檔本站沒有行情，15 檔超過一局 80 檔上限，1 檔要到 12/08 的教材起才算",
+  });
+  assert.deepEqual(picker.defaults, picked);
+  // Every due code practisable: only the cap is named.
+  const full = overlayTruewave(base, overlayOf({ due: due.slice(0, 95), picked, over: 15, focus: "2301", total: 95 }));
+  assert.equal(full.note.detail, "清單 95 檔：15 檔超過一局 80 檔上限");
+});
+
 test("a class day keeps the teacher's list and offers truewave as the alternative", () => {
   const base = basePicker({ code: "2317", by: "teacher" });
   const picker = overlayTruewave(base, overlayOf());
@@ -92,11 +110,17 @@ test("due but none practisable", () => {
   const base = basePicker();
   const picker = overlayTruewave(base, overlayOf({ due: ["6488", "00878"], picked: [], focus: null, total: 2 }));
   assert.deepEqual(picker, { ...base, truewaveLine: "你的真波清單這天沒有本站有行情的股票" });
-  // The same on a class day, and when some codes are still to come.
+  // The same on a class day.
   const teacher = basePicker({ code: "2317", by: "teacher" });
-  const later = [{ code: "2603", fromDate: "2026-12-07" }];
-  assert.deepEqual(overlayTruewave(teacher, overlayOf({ due: ["6488"], picked: [], focus: null, total: 2, later })),
+  assert.deepEqual(overlayTruewave(teacher, overlayOf({ due: ["6488"], picked: [], focus: null, total: 1 })),
     { ...teacher, truewaveLine: "你的真波清單這天沒有本站有行情的股票" });
+  // Some codes still to come (R10): the line names the first lesson they count on, the earliest of them.
+  const later = [{ code: "2881", fromDate: "2026-12-09" }, { code: "2603", fromDate: "2026-12-07" }];
+  const toCome = "你的真波清單從 12/08（二）的教材起才會用（預計收盤後約 17:30 上架）";
+  assert.deepEqual(overlayTruewave(base, overlayOf({ due: ["6488"], picked: [], focus: null, total: 3, later })),
+    { ...base, truewaveLine: toCome });
+  assert.deepEqual(overlayTruewave(teacher, overlayOf({ due: ["6488"], picked: [], focus: null, total: 3, later })),
+    { ...teacher, truewaveLine: toCome });
 });
 
 test("overlay never changes the shared picker", () => {
@@ -108,7 +132,9 @@ test("overlay never changes the shared picker", () => {
       overlayTruewave(base, overlayOf({ picked: [], focus: null })),
     ];
     results.push(swapList(results[0]), swapList(swapList(results[0])));
-    // Whatever a request does with its own picker never reaches the shared one.
+    // A request may change its picker's lists (defaults, note, focus, alternative): they are its own copies and never
+    // reach the shared one. `symbols` stays the shared array by reference, as dayPicker's contract allows (nobody
+    // writes to it), so it is left alone here.
     for (const picker of results) {
       assert.notEqual(picker, base);
       picker.defaults.push("9999");

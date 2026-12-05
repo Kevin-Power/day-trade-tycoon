@@ -293,5 +293,14 @@ test("a list that changes between the reading and the transaction is read again,
     assert.deepEqual(raced.catalog.symbols.map((symbol) => symbol.code), ["2317"]);
     assert.equal(raced.catalog.note!.title, "預設：你的真波觀察清單（10/27 收到，1 檔）");
     assert.equal(transactions, 4, "aborted for the list's stocks, then for their catalog, then served");
+    // Then a 上櫃 code joins it: the same defaults (the same cached catalog), other wording. The catalog carries the
+    // picker's own note, not the one it was first read with.
+    beforeTransaction = () => saveList(classroom, "alice", ["2317", "6488"]);
+    const reworded = await get();
+    assert.deepEqual(reworded.picker!.defaults, ["2317"]);
+    const note = { title: "預設：你的真波觀察清單（10/27 收到，1 檔）", detail: "清單 2 檔：1 檔本站沒有行情" };
+    assert.deepEqual(reworded.picker!.note, note);
+    assert.deepEqual(reworded.catalog.note, note);
+    assert.equal(transactions, 6, "aborted once for the new list's stocks, then served with the catalog already read");
   });
 }));
