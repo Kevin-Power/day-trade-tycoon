@@ -1,0 +1,265 @@
+{
+  "results": {
+    "lesson": "fubon-20261204-am",
+    "code": "1303",
+    "source": "real",
+    "catalog": {
+      "previousClose": 274.5,
+      "gates": {
+        "upper": 285.5,
+        "middle": 263.5,
+        "lower": 241.5
+      }
+    },
+    "own": {
+      "before": "2026-12-03",
+      "file": "C:\\Users\\kevin\\YilutekServices\\DayTradeTycoon\\market-data\\days\\2026-12-03\\symbols\\1303.json.gz",
+      "minutes": 266,
+      "high": 276,
+      "low": 251,
+      "raw": {
+        "upper": 285.55,
+        "middle": 263.5,
+        "lower": 241.45
+      },
+      "gates": {
+        "upper": 285.5,
+        "middle": 263.5,
+        "lower": 241.5
+      }
+    },
+    "expected": {
+      "江波": [
+        "上關 285.5",
+        "中關 263.5"
+      ],
+      "放大": [
+        "上關 285.5",
+        "中關 263.5"
+      ],
+      "K線": [
+        "上關 285.5",
+        "中關 263.5"
+      ]
+    },
+    "beyondBand": [
+      "下關 241.5"
+    ],
+    "zoomBand": 0.05,
+    "zoomBandCountingAll": 0.1,
+    "holding": null,
+    "views": {
+      "1440-light": {
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "K線": {
+          "band": "",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "palette": {
+          "bg": "#10141b",
+          "gate": "#f06ad0",
+          "warn": "#ffb547",
+          "tape": "#e3bf5c",
+          "up": "#ff5c66",
+          "down": "#31d18a",
+          "accent": "#5b9bff",
+          "vwap": "#d2a873",
+          "emaFast": "#7dd3fc",
+          "emaSlow": "#c084fc",
+          "grid": "#1c232d",
+          "muted": "#a7b1c0"
+        },
+        "sharp": [
+          {
+            "ratio": 2,
+            "rows": 4,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 2,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 2,
+            "soft": 0
+          },
+          {
+            "ratio": 1,
+            "rows": 2,
+            "soft": 0
+          }
+        ]
+      },
+      "390-light": {
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "K線": {
+          "band": "",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        }
+      },
+      "320-light": {
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        }
+      },
+      "1440-dark": {
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "K線": {
+          "band": "",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "palette": {
+          "bg": "#10141b",
+          "gate": "#f06ad0",
+          "warn": "#ffb547",
+          "tape": "#e3bf5c",
+          "up": "#ff5c66",
+          "down": "#31d18a",
+          "accent": "#5b9bff",
+          "vwap": "#d2a873",
+          "emaFast": "#7dd3fc",
+          "emaSlow": "#c084fc",
+          "grid": "#1c232d",
+          "muted": "#a7b1c0"
+        },
+        "sharp": [
+          {
+            "ratio": 2,
+            "rows": 4,
+            "soft": 0
+          },
+          {
+            "ratio": 1.5,
+            "rows": 2,
+            "soft": 0
+          },
+          {
+            "ratio": 1.25,
+            "rows": 2,
+            "soft": 0
+          },
+          {
+            "ratio": 1,
+            "rows": 2,
+            "soft": 0
+          }
+        ]
+      },
+      "390-dark": {
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "K線": {
+          "band": "",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        }
+      },
+      "320-dark": {
+        "放大": {
+          "band": "0.05",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        },
+        "江波": {
+          "band": "0.1",
+          "levels": [
+            "上關 285.5",
+            "中關 263.5"
+          ]
+        }
+      }
+    },
+    "colour": {
+      "gate": "#f06ad0",
+      "apart": {
+        "前高": 137,
+        "昨": 116,
+        "up": 106,
+        "down": 191,
+        "成本": 149,
+        "均": 93,
+        "EMA11": 115,
+        "EMA24": 48
+      },
+      "contrast": 6.75
+    }
+  },
+  "failures": []
+}

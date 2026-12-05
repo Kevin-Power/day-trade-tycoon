@@ -32,8 +32,9 @@ import {
   minuteColumnWidth,
   nearestTimePoint,
   placeBreakoutTags,
+  labelsToKeepClear,
+  placeChartLabels,
   placedLabelRect,
-  resolveChartLabels,
   sessionExtremes,
   snapColumn,
   snapEdge,
@@ -100,9 +101,16 @@ export type TapeChartProps = {
   /**
    * Extra labelled dashed levels, e.g. yesterday's high (昨高), amber; `tone` draws one in the up or down colour
    * (自動出場's 停利 and 停損) or the accent, `solid` without dashes (a holding's 成本); `priceText` in place of the
-   * tick-rounded price (a 成本 of 1462.50).
+   * tick-rounded price (a 成本 of 1462.50). Tone "gate" (三關價, 2026-12-06): a dash-dot line in --color-gate under the
+   * price line and candles, whose label yields to every other label.
    */
-  levels?: { price: number; label: string; tone?: "up" | "down" | "accent"; solid?: boolean; priceText?: string }[];
+  levels?: {
+    price: number;
+    label: string;
+    tone?: "up" | "down" | "accent" | "gate";
+    solid?: boolean;
+    priceText?: string;
+  }[];
   /** Outlines the candle of this minute (the daily question's moment). */
   markT?: number;
   /**
@@ -137,6 +145,7 @@ function tokens(canvas: HTMLCanvasElement) {
     accent: read("--td-accent", "#5b9bff"),
     emaFast: read("--color-ema-fast", "#7dd3fc"),
     emaSlow: read("--color-ema-slow", "#c084fc"),
+    gate: read("--color-gate", "#f06ad0"),
     font: read("--font-mono", "ui-monospace, monospace"),
     fontSize: Math.max(senior ? 16 : 12, (parseFloat(style.fontSize) || 16) * 0.75),
   };
@@ -541,27 +550,26 @@ function paint(
     );
     ctx.save();
     ctx.font = font;
-    const importance = (key: string) =>
-      key.startsWith("swing-") || key.startsWith("level-")
-        ? 0
-        : ["prev", "high", "low", "open", "average", "limit-up", "limit-down"].indexOf(key) + 1;
-    const placed = resolveChartLabels(
-      opt.fitLabels ? [...labels].sort((a, b) => importance(a.key) - importance(b.key)) : labels,
+    // The 三關價 labels yield to every other label: left out where they would crowd 成本, 停利, 停損 or 前高.
+    const placed = placeChartLabels(
+      labels,
       { left: padL + 2, right: w - padR - 2, top: padT, bottom: plotBottom },
       (text) => ctx.measureText(text).width,
       lineHeight,
-      opt.fitLabels ? { maxShiftLines: 1 } : {},
+      { fit: opt.fitLabels === true },
     );
     ctx.restore();
     labelLayers = chartLabelLayers(placed, { band: band !== null });
   }
-  // Runs draw() with the 漲停／跌停 labels' boxes cut out of the clip (when there are any).
+  // Runs draw() with the under labels' boxes (漲停／跌停; every label at ±10% and 放大) cut out of the clip, when there
+  // are any. Not a 三關價 label's: it yields, so 成本, 停利, 停損 and 前高 run through it.
+  const cutOut = labelsToKeepClear(labelLayers.under);
   const clearOfUnderLabels = (draw: () => void) => {
-    if (!labelLayers.under.length) return draw();
+    if (!cutOut.length) return draw();
     ctx.save();
     ctx.beginPath();
     ctx.rect(0, 0, w, h);
-    for (const item of labelLayers.under) ctx.rect(item.left, item.y - lineHeight / 2, item.width, lineHeight);
+    for (const item of cutOut) ctx.rect(item.left, item.y - lineHeight / 2, item.width, lineHeight);
     ctx.clip("evenodd");
     draw();
     ctx.restore();
@@ -625,6 +633,24 @@ function paint(
     }
     ctx.restore();
   }
+  // 三關價 (2026-12-06): dash-dot hairlines in their own colour, apart from every other line's dashes, drawn under the
+  // price line, the candles and the labels, so the price always shows over them. Square ends keep the dashes sharp.
+  const drawGates = () => {
+    if (!terminal) return;
+    for (const level of opt.levels ?? []) {
+      if (level.tone !== "gate") continue;
+      ctx.save();
+      ctx.lineCap = "butt";
+      ctx.strokeStyle = c.gate;
+      ctx.lineWidth = cssPixels(hairline);
+      ctx.setLineDash(deviceDashPattern([8, 3, 2, 3], sx));
+      ctx.beginPath();
+      ctx.moveTo(snapEdge(padL, sx), hRule(yOf(level.price)));
+      ctx.lineTo(gridRight, hRule(yOf(level.price)));
+      ctx.stroke();
+      ctx.restore();
+    }
+  };
   reference(opt.prev, c.tape, [4, 4]);
   if (terminal) reference(current, current >= opt.prev ? c.up : c.down, [2, 5]);
   let vwapNow = current;
@@ -713,6 +739,9 @@ function paint(
     ? candleBodyWidth(plotW, timeSpan)
     : Math.min(minuteColumnWidth(plotW, timeSpan), terminal ? 7 : Infinity);
   if (isCandles) {
+    // The 三關價 and their labels (the only labels under the candles here) first, so no candle is hidden.
+    drawGates();
+    drawLabels(labelLayers.under);
     // Wicks and bodies are filled rectangles on whole device pixels, so every candle has the
     // same crisp edges and no neighbour looks thicker than the next.
     const wickWidth = hairline / sx;
@@ -772,6 +801,8 @@ function paint(
       }
       ctx.restore();
     }
+    // The 三關價 over the shading, under the labels, the EMA and the price line.
+    drawGates();
     // The 江波 view's labels (漲停／跌停, 前高, levels; the line chart only) go over the shading and under the EMA
     // and price lines, so the price stays visible at the limit, at a 前高 and anywhere else.
     drawLabels(labelLayers.under);
@@ -816,7 +847,8 @@ function paint(
     const tags = placeBreakoutTags(
       [...breakoutMarks].reverse(),
       { width: ctx.measureText(text).width + 8, height: c.fontSize + 5 },
-      [...labelLayers.under, ...labelLayers.over].map((item) => placedLabelRect(item, lineHeight)),
+      // The 三關價 labels yield: a tag goes over one rather than move or be left out.
+      labelsToKeepClear([...labelLayers.under, ...labelLayers.over]).map((item) => placedLabelRect(item, lineHeight)),
       { left: padL, right: w - padR, top: padT, bottom: plotBottom },
     ).reverse();
     ctx.textAlign = "center";
@@ -847,6 +879,8 @@ function paint(
         .map((level) => `${level.label} ${level.priceText ?? label(level.price)}`)
         .join("|");
       for (const level of opt.levels ?? []) {
+        // The 三關價 are drawn under the price line (drawGates).
+        if (level.tone === "gate") continue;
         const y = hRule(yOf(level.price));
         ctx.save();
         ctx.lineCap = "butt";

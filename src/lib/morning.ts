@@ -1,5 +1,6 @@
 import type { Bar } from "./game/types";
 import type { Celebration } from "./discipline/score";
+import type { ThreeGates } from "./market/three-gates.ts";
 import type { BookLevels } from "./lessons/books.ts";
 import type { TradeRow } from "./lessons/trades.ts";
 import type { LessonPicker, RunRecord } from "./lessons/types.ts";
@@ -39,7 +40,8 @@ export type MorningCatalog = {
   end: string;
   maxCursor: number;
   /** `previous5CloseMean` is null when fewer than five full-market days come before the lesson (③ decision N). */
-  symbols: { code: string; name: string; previousClose: number; previous5CloseMean: number | null }[];
+  /** `gates` (三關價) come from the previous full-market day's whole-day high and low; null/absent when there is none. */
+  symbols: { code: string; name: string; previousClose: number; previous5CloseMean: number | null; gates?: ThreeGates | null }[];
   context: { label: string; value: string; asOf: string }[];
   strategy: string[];
   notices: string[];

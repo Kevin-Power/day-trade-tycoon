@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { gzipSync } from "node:zlib";
 import type { MarketBarRow } from "../market-days.server.ts";
+import { roundToTick } from "../market/ticks.ts";
 import { MorningError } from "../morning-engine.ts";
 import {
   FIRST_LESSON_DAY,
@@ -371,8 +372,9 @@ test("buildRunSource bars start at first trade; previous5CloseMean null with <5 
     end: "10:30",
     maxCursor: 90,
     symbols: [
-      { code: "2881", name: "富邦金", previousClose: 60, previous5CloseMean: null },
-      { code: "2330", name: "台積電", previousClose: 1000, previous5CloseMean: null },
+      { code: "2881", name: "富邦金", previousClose: 60, previous5CloseMean: null, gates: null },
+      // 10/20 is a full-market day with 2330 (bars 1000–1000.5 plus the fixture's 1-yuan afternoon bar), not with 2881.
+      { code: "2330", name: "台積電", previousClose: 1000, previous5CloseMean: null, gates: { upper: 1380, middle: 501, lower: 0 } },
     ],
     context: [],
     strategy: [],
@@ -406,6 +408,55 @@ test("buildRunSource bars start at first trade; previous5CloseMean null with <5 
   later = await buildRunSource(dir, "2026-10-27", ["2330", "2881"]);
   assert.deepEqual(later.catalog.symbols.map((symbol) => symbol.previous5CloseMean), [30, null]);
   assert.equal(later.catalog.title, "10/27 早盤");
+}));
+
+test("buildRunSource gives gates from the previous day", () => fixture(async (dir) => {
+  await writeDay(dir, "2026-10-26", SIX);
+  await writeDay(dir, "2026-10-27", SIX);
+  // The previous day's whole day: high 1100 and low 900 (afternoon included), 2317 has no bars worth reading.
+  const day = (rows: MarketBarRow[]) => ({ schema: 1, code: "2330", date: "2026-10-26", volumeUnit: "lot", bars: rows });
+  await putGz(dir, "days/2026-10-26/symbols/2330.json.gz", day([[0, 1000, 1050, 950, 1000, 5, 1000], [7_200, 1000, 1100, 900, 1000, 5, 1000]]));
+  await putGz(dir, "days/2026-10-26/symbols/2317.json.gz", day([[0, 0, 0, 0, 0, 0, 0]]));
+  const source = await buildRunSource(dir, "2026-10-27", ["2330", "2317", "2454"]);
+  // low + range × 1.382, midpoint, high − range × 1.382, each to the tick (1 from 500 to 1,000, 5 above)
+  assert.deepEqual(source.catalog.symbols[0].gates, { upper: roundToTick(900 + 200 * 1.382), middle: 1000, lower: roundToTick(1100 - 200 * 1.382) });
+  assert.deepEqual(source.catalog.symbols[0].gates, { upper: 1175, middle: 1000, lower: 824 });
+  assert.equal(source.catalog.symbols[1].gates, null); // nothing to read in the previous day
+  assert.ok(source.catalog.symbols[2].gates); // the default bars of 2454 give some gates
+  // Asked again (cached) the same.
+  assert.deepEqual((await buildRunSource(dir, "2026-10-27", ["2330"])).catalog.symbols[0].gates, { upper: 1175, middle: 1000, lower: 824 });
+}));
+
+test("no previous day, no gates", () => fixture(async (dir) => {
+  await writeDay(dir, "2026-10-21", SIX);
+  const source = await buildRunSource(dir, "2026-10-21", ["2330", "2317"]);
+  assert.deepEqual(source.catalog.symbols.map((symbol) => symbol.gates), [null, null]);
+  // A stock the previous day did not list has none either.
+  await writeDay(dir, "2026-10-22", [...SIX, { code: "2881", referencePrice: 60, tradeValue: 3_000_000 }]);
+  assert.equal((await buildRunSource(dir, "2026-10-22", ["2881"])).catalog.symbols[0].gates, null);
+}));
+
+test("gates the day before's file could not give are read again after the retry window; gates found are kept", () => fixture(async (dir) => {
+  let now = 1_000_000;
+  setLessonClock(() => now);
+  await writeDay(dir, "2026-10-26", SIX);
+  await writeDay(dir, "2026-10-27", SIX);
+  const file = join(dir, "days/2026-10-26/symbols/2330.json.gz");
+  const gatesOf = async () => (await buildRunSource(dir, "2026-10-27", ["2330"])).catalog.symbols[0].gates;
+  // The day before's file of 2330 cannot be read for a moment (it comes back the same, so the day's version is too).
+  await rename(file, file + ".away");
+  assert.equal(await gatesOf(), null);
+  await rename(file + ".away", file);
+  now += NEGATIVE_RETRY_MS - 1;
+  assert.equal(await gatesOf(), null, "none is kept for the retry window");
+  now += 1;
+  const found = await gatesOf();
+  assert.ok(found, "read again after the retry window");
+  // Gates found are kept for the version: the file going away later does not take them, however long after.
+  await rename(file, file + ".away");
+  now += 10 * NEGATIVE_RETRY_MS;
+  assert.deepEqual(await gatesOf(), found);
+  await rename(file + ".away", file);
 }));
 
 test("sourceHash changes when the ticks manifest changes", () => fixture(async (dir) => {

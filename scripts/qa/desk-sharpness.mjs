@@ -84,6 +84,8 @@ for (const ratio of [1, 1.25, 1.5, 2]) {
       read("--color-tape", "#e8c547"),
       read("--color-muted", "#8b9bb0"),
       read("--color-warn", "#e7b549"),
+      // 三關價 (2026-12-06): its dash-dot lines are a chart colour, not blur.
+      read("--color-gate", "#f06ad0"),
     ];
   });
   const png = await canvas.screenshot();

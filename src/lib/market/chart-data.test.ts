@@ -56,6 +56,9 @@ import {
   levelChartLabels,
   limitChartLabels,
   lineRuns,
+  labelsToKeepClear,
+  placeChartLabels,
+  sortChartLabels,
   type ReadoutField,
 } from "./chart-data.ts";
 import type { Bar } from "../game/types.ts";
@@ -709,6 +712,52 @@ test("a level label too close to the top goes below its line", () => {
   assert.equal(label!.y, 24);
 });
 
+test("a 三關價 level's label is keyed gate-, apart from the other levels", () => {
+  const labels = levelChartLabels(
+    [
+      { price: 120, label: "停利觸價", color: "#f0525f" },
+      { price: 114, label: "上關", color: "#f06ad0", tone: "gate" },
+    ],
+    { x: 300, top: 10, lineHeight: 16, color: "#e7b549", yOf: (price) => 200 - price, priceText: String },
+  );
+  assert.deepEqual(labels.map((label) => [label.key, label.text, label.color]), [
+    ["level-0", "停利觸價", "#f0525f"],
+    ["gate-1", "上關", "#f06ad0"],
+  ]);
+});
+
+test("fitLabels order: 前高 and the levels first, the 三關價 after every other label", () => {
+  const keys = ["gate-4", "prev", "level-0", "limit-down", "gate-3", "swing-0", "high", "level-1", "open", "average", "low", "limit-up"];
+  assert.deepEqual(sortChartLabels(keys.map((key) => label(key, key, 1, 0, 0))).map((item) => item.key), [
+    "level-0", "swing-0", "level-1", "prev", "high", "low", "open", "average", "limit-up", "limit-down", "gate-4", "gate-3",
+  ]);
+});
+
+test("三關價 labels yield: placed after every other label, never moving one, and left out with no room near their price", () => {
+  const right = (key: string, text: string, price: number, y: number) => label(key, text, price, 600, y, "end");
+  const position = (placed: readonly PlacedChartLabel[]) => placed.map((item) => [item.keys.join("+"), item.y]);
+  const holding = [right("level-0", "成本", 1460, 100), right("level-1", "停利觸價", 1470, 84), right("level-2", "停損觸價", 1450, 116)];
+  const alone = placeChartLabels(holding, bounds, measure, 16);
+  // 上關 wants 98, on 成本's line; a line below is 停損 and a line above 停利: it is left out and nothing moves.
+  // 中關, far from them, is drawn at its line.
+  const crowded = placeChartLabels(
+    [right("gate-3", "上關", 1461, 98), ...holding, right("gate-4", "中關", 1400, 200)],
+    bounds, measure, 16,
+  );
+  assert.deepEqual(position(crowded), [...position(alone), ["gate-4", 200]]);
+  // With room under its line it goes there: its line is at 98 + 9 = 107 (levelChartLabels puts a label 1 px above
+  // half a line over it), so just under the line is 107 + 9 = 116, a line and 2 px down, where its box (108–124)
+  // leaves the line itself showing; a plain line down (114: box 106–122) would hide it under the label.
+  const roomy = placeChartLabels([right("level-0", "成本", 1460, 100), right("gate-3", "上關", 1461, 98)], bounds, measure, 16);
+  assert.deepEqual(position(roomy), [["level-0", 100], ["gate-3", 116]]);
+  // Cramped charts (fitLabels) keep the rule.
+  const fitted = placeChartLabels(
+    [right("gate-3", "上關", 1461, 98), ...holding],
+    bounds, measure, 16, { fit: true },
+  );
+  assert.deepEqual(position(fitted), position(placeChartLabels(holding, bounds, measure, 16, { fit: true })));
+});
+
 test("a right-axis percent label under the last-price tag is skipped, one clear of it is drawn", () => {
   // Tag centred at y=100, 20px tall; labels are 12px tall, so they collide within 16px.
   assert.equal(clearsPriceTag(100, 100, 20, 12), false);
@@ -851,6 +900,23 @@ test("chartLabelLayers puts every label of the 江波 ±10% view under the lines
   const keys = (labels: readonly PlacedChartLabel[]) => labels.map((label) => label.keys.join("+"));
   assert.deepEqual(keys(layers.under), ["limit-up", "swing-0", "level-0", "limit-down"]);
   assert.deepEqual(keys(layers.over), []);
+});
+
+test("chartLabelLayers puts the 三關價 labels under the lines and candles in every view, so they never hide the price", () => {
+  const placed = (keys: string[]): PlacedChartLabel => ({
+    keys,
+    price: 1,
+    parts: keys.map((key) => ({ text: key, color: "#fff" })),
+    priceText: "1",
+    left: 0,
+    width: 10,
+    y: 0,
+  });
+  const keys = (labels: readonly PlacedChartLabel[]) => labels.map((label) => label.keys.join("+"));
+  // K線 (no band): 成本 and 前高 stay over the candles; the gates, also merged on a flat day before, go under.
+  const layers = chartLabelLayers([placed(["gate-3"]), placed(["level-0"]), placed(["gate-4", "gate-5"]), placed(["swing-0"])]);
+  assert.deepEqual(keys(layers.under), ["gate-3", "gate-4+gate-5"]);
+  assert.deepEqual(keys(layers.over), ["level-0", "swing-0"]);
 });
 
 test("chartGutters widens only the left gutter for 「昨 2575」", () => {
@@ -1085,6 +1151,32 @@ test("a 過前高 tag sits above its triangle unless that covers a label, then b
   // Near the top there is no room above: beside the triangle.
   const [top] = placeBreakoutTags([{ x: 200, y: 30 }], size, [], bounds);
   assert.ok(top && top.top >= bounds.top && top.left + top.width <= 200 - 4.5);
+});
+
+test("a 過前高 tag beside a 三關價 label is neither moved nor dropped: the gate label yields", () => {
+  const size = { width: 44, height: 17 };
+  const bounds = { left: 40, right: 400, top: 10, bottom: 200 };
+  const placed = (keys: string[], left: number, width: number, y: number): PlacedChartLabel => ({
+    keys, price: 1, parts: keys.map((key) => ({ text: key, color: "#fff" })), priceText: "1", left, width, y,
+  });
+  const obstacles = (labels: readonly PlacedChartLabel[]) => labelsToKeepClear(labels).map((label) => placedLabelRect(label, 16));
+  // 上關 right over the triangle, where the tag goes alone: the tag stays there, over the gate label.
+  const gate = placed(["gate-3"], 150, 120, 78);
+  assert.deepEqual(placeBreakoutTags([{ x: 200, y: 100 }], size, obstacles([gate]), bounds), [{ left: 178, top: 70, width: 44, height: 17 }]);
+  // Gate labels on all four spots (a crowded phone): the tag is still drawn, not left out.
+  const crowd = [gate, placed(["gate-4"], 120, 60, 90), placed(["gate-5"], 205, 60, 90), placed(["gate-4", "gate-5"], 150, 120, 112)];
+  assert.notEqual(placeBreakoutTags([{ x: 200, y: 100 }], size, obstacles(crowd), bounds)[0], null);
+  // The same spots held by 停利／前高 labels still move the tag, as before.
+  const level = placed(["level-1"], 150, 120, 78);
+  assert.notDeepEqual(placeBreakoutTags([{ x: 200, y: 100 }], size, obstacles([level]), bounds)[0], { left: 178, top: 70, width: 44, height: 17 });
+});
+
+test("labelsToKeepClear: the dashed levels, 前高 and 過前高 keep clear of every label but the 三關價's", () => {
+  const placed = (keys: string[]): PlacedChartLabel => ({
+    keys, price: 1, parts: keys.map((key) => ({ text: key, color: "#fff" })), priceText: "1", left: 0, width: 10, y: 0,
+  });
+  const kept = labelsToKeepClear([placed(["limit-up"]), placed(["gate-3"]), placed(["swing-0"]), placed(["gate-4", "gate-5"]), placed(["level-0"])]);
+  assert.deepEqual(kept.map((label) => label.keys.join("+")), ["limit-up", "swing-0", "level-0"]);
 });
 
 test("過前高 tags never cover each other or another mark's triangle, and a tag with no room is left out", () => {
