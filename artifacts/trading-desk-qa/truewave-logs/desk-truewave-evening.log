@@ -1,0 +1,5 @@
+note: evening-375 (pre-existing): the start button's bottom (637px) is under the tab dock (from 606px)
+note: evening-320 (pre-existing): the start button's bottom (637px) is under the tab dock (from 579px)
+scanned 324 responses (60 API), 1741 runtime files
+truewave: all checks passed
+exit 0

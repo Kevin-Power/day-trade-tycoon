@@ -18,7 +18,8 @@ import {
   sameCodes,
   searchSymbols,
 } from "./lesson-choice.ts";
-import type { PickerSymbol, RunRecord } from "./lessons/types.ts";
+import type { LessonPicker, PickerSymbol, RunRecord } from "./lessons/types.ts";
+import { swapList } from "./truewave-picker.ts";
 import type { MorningCatalog } from "./morning.ts";
 import type { DeskResponse } from "./market/real-replay.ts";
 
@@ -250,4 +251,30 @@ test("the desk before a run shows the picked stocks, and the 「預設」 note o
   assert.equal(edited.note, undefined);
   assert.equal(defaults.note.title, "預設：成交值前 5 名", "the held catalog is not changed");
   assert.deepEqual(previewCatalog(defaults, picker, ["9999"]).symbols, [], "a code the day does not offer is left out");
+});
+
+test("previewCatalog of a swapped picker carries the alternative's note", () => {
+  const defaults = { ...catalog("fubon-20261027-am", { 2317: 200, 2330: 1000 }), note: { title: "預設：成交值前 5 名", detail: null } };
+  const picker: LessonPicker = {
+    lessonId: "fubon-20261027-am",
+    date: "2026-10-27",
+    symbols: [symbol("1101", "台泥"), symbol("2317", "鴻海"), symbol("2330", "台積電")],
+    defaults: ["2317", "2330"],
+    note: { title: "預設：成交值前 5 名", detail: null },
+    focus: null,
+    booksAvailable: false,
+    taiexAvailable: false,
+    listKind: "standard",
+    alternative: {
+      kind: "truewave",
+      defaults: ["1101"],
+      note: { title: "預設：你的真波觀察清單（12/05 收到，1 檔）", detail: null },
+      focus: null,
+    },
+  };
+  const swapped = swapList(picker);
+  assert.deepEqual(swapped.defaults, ["1101"]);
+  const preview = previewCatalog(defaults, swapped, swapped.defaults);
+  assert.deepEqual(preview.note, picker.alternative!.note);
+  assert.deepEqual(preview.symbols.map((item) => item.code), ["1101"]);
 });

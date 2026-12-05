@@ -4,6 +4,7 @@ import { AuthProvider } from "@/lib/auth/provider";
 import { GateProvider } from "@/lib/gate/context";
 import { DisplayPreferencesEffect } from "@/components/display-controls";
 import { PwaEffect } from "@/components/pwa-effect";
+import { TruewaveIntake } from "@/components/truewave-intake";
 import { installClientErrorReporter } from "@/lib/client-errors";
 import appCss from "../styles.css?url";
 // The same files styles.css loads, so a preload is used instead of fetched twice.
@@ -60,6 +61,7 @@ export const Route = createRootRoute({
         <ClientErrorEffect />
         <AuthProvider>
           <GateProvider>
+            <TruewaveIntake />
             <Outlet />
           </GateProvider>
         </AuthProvider>

@@ -39,6 +39,7 @@ import { DisplayControls } from "@/components/display-controls";
 import { BrandMark } from "@/components/brand-mark";
 import { RealCandlesLink } from "@/components/real-candles-entry";
 import { PracticeGoalReminder } from "@/components/practice-goal";
+import { TruewaveLobbyCard, TruewaveLobbyNotice } from "@/components/truewave-lobby";
 import { TodayCard } from "@/components/today-card";
 import { LevelStrip } from "@/components/level-strip";
 import { DailyCard } from "@/components/daily-card";
@@ -162,6 +163,8 @@ export function Lobby() {
         id="classroom-top"
         className="academy-container mx-auto w-full max-w-7xl px-4 pb-12 sm:px-6 lg:px-8"
       >
+        {/* A member arriving from 真波股研 sees what became of the link first (nobody else gets anything here). */}
+        <TruewaveLobbyNotice />
         {/* Today's next step comes first, so a phone shows it without scrolling. */}
         {!CLASSROOM_OFFLINE && !userId && <AccountReminder />}
         {!CLASSROOM_OFFLINE && <DailyCard />}
@@ -256,6 +259,8 @@ export function Lobby() {
         )}
 
         <PracticeGoalReminder />
+
+        <TruewaveLobbyCard />
 
         {!userId && <ClassroomAccount />}
 

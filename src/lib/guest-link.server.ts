@@ -1,4 +1,5 @@
 import type { Sql } from "./db.ts";
+import { moveTruewaveList } from "./truewave-store.server.ts";
 
 export const GUEST_RETENTION_DAYS = 30;
 export type GuestLinkResult = { linked: boolean; moved: number; skipped: boolean };
@@ -29,6 +30,7 @@ export async function linkGuestRecords(sql: Sql, guestId: string, accountId: str
   await sql`DELETE FROM daily_answers g WHERE g.user_id = ${guestId} AND EXISTS (
     SELECT 1 FROM daily_answers a WHERE a.user_id = ${accountId} AND a.question_id = g.question_id)`;
   await sql`UPDATE daily_answers SET user_id = ${accountId} WHERE user_id = ${guestId}`;
+  await moveTruewaveList(sql, guestId, accountId);
   await sql`DELETE FROM "user" WHERE id = ${guestId} AND "isAnonymous"`;
   return { linked: true, moved: moved.length, skipped: dropped.length > 0 };
 }

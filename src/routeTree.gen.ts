@@ -19,6 +19,7 @@ import { Route as MorningRouteImport } from './routes/morning'
 import { Route as ProgressRouteImport } from './routes/progress'
 import { Route as SetupRouteImport } from './routes/setup'
 import { Route as TeacherRouteImport } from './routes/teacher'
+import { Route as TruewaveRouteImport } from './routes/truewave'
 import { Route as TryRouteImport } from './routes/try'
 import { Route as ApiClientErrorRouteImport } from './routes/api/client-error'
 import { Route as ApiClientPerfRouteImport } from './routes/api/client-perf'
@@ -29,6 +30,7 @@ import { Route as ApiGateRouteImport } from './routes/api/gate'
 import { Route as ApiHealthRouteImport } from './routes/api/health'
 import { Route as ApiMorningRouteImport } from './routes/api/morning'
 import { Route as ApiTapeRouteImport } from './routes/api/tape'
+import { Route as ApiTruewaveRouteImport } from './routes/api/truewave'
 import { Route as CoachPassRouteImport } from './routes/coach_.$pass'
 import { Route as JoinPassRouteImport } from './routes/join.$pass'
 import { Route as TeacherReviewIdRouteImport } from './routes/teacher-review.$id'
@@ -89,6 +91,11 @@ const TeacherRoute = TeacherRouteImport.update({
   path: '/teacher',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TruewaveRoute = TruewaveRouteImport.update({
+  id: '/truewave',
+  path: '/truewave',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TryRoute = TryRouteImport.update({
   id: '/try',
   path: '/try',
@@ -137,6 +144,11 @@ const ApiMorningRoute = ApiMorningRouteImport.update({
 const ApiTapeRoute = ApiTapeRouteImport.update({
   id: '/api/tape',
   path: '/api/tape',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTruewaveRoute = ApiTruewaveRouteImport.update({
+  id: '/api/truewave',
+  path: '/api/truewave',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CoachPassRoute = CoachPassRouteImport.update({
@@ -196,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -206,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -227,6 +241,7 @@ export interface FileRoutesByTo {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -237,6 +252,7 @@ export interface FileRoutesByTo {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -259,6 +275,7 @@ export interface FileRoutesById {
   '/progress': typeof ProgressRoute
   '/setup': typeof SetupRoute
   '/teacher': typeof TeacherRoute
+  '/truewave': typeof TruewaveRoute
   '/try': typeof TryRoute
   '/api/client-error': typeof ApiClientErrorRoute
   '/api/client-perf': typeof ApiClientPerfRoute
@@ -269,6 +286,7 @@ export interface FileRoutesById {
   '/api/health': typeof ApiHealthRoute
   '/api/morning': typeof ApiMorningRoute
   '/api/tape': typeof ApiTapeRoute
+  '/api/truewave': typeof ApiTruewaveRoute
   '/coach_/$pass': typeof CoachPassRoute
   '/join/$pass': typeof JoinPassRoute
   '/teacher-review/$id': typeof TeacherReviewIdRoute
@@ -292,6 +310,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -302,6 +321,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -323,6 +343,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -333,6 +354,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -354,6 +376,7 @@ export interface FileRouteTypes {
     | '/progress'
     | '/setup'
     | '/teacher'
+    | '/truewave'
     | '/try'
     | '/api/client-error'
     | '/api/client-perf'
@@ -364,6 +387,7 @@ export interface FileRouteTypes {
     | '/api/health'
     | '/api/morning'
     | '/api/tape'
+    | '/api/truewave'
     | '/coach_/$pass'
     | '/join/$pass'
     | '/teacher-review/$id'
@@ -386,6 +410,7 @@ export interface RootRouteChildren {
   ProgressRoute: typeof ProgressRoute
   SetupRoute: typeof SetupRoute
   TeacherRoute: typeof TeacherRoute
+  TruewaveRoute: typeof TruewaveRoute
   TryRoute: typeof TryRoute
   ApiClientErrorRoute: typeof ApiClientErrorRoute
   ApiClientPerfRoute: typeof ApiClientPerfRoute
@@ -396,6 +421,7 @@ export interface RootRouteChildren {
   ApiHealthRoute: typeof ApiHealthRoute
   ApiMorningRoute: typeof ApiMorningRoute
   ApiTapeRoute: typeof ApiTapeRoute
+  ApiTruewaveRoute: typeof ApiTruewaveRoute
   CoachPassRoute: typeof CoachPassRoute
   JoinPassRoute: typeof JoinPassRoute
   TeacherReviewIdRoute: typeof TeacherReviewIdRoute
@@ -479,6 +505,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TeacherRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/truewave': {
+      id: '/truewave'
+      path: '/truewave'
+      fullPath: '/truewave'
+      preLoaderRoute: typeof TruewaveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/try': {
       id: '/try'
       path: '/try'
@@ -547,6 +580,13 @@ declare module '@tanstack/react-router' {
       path: '/api/tape'
       fullPath: '/api/tape'
       preLoaderRoute: typeof ApiTapeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/truewave': {
+      id: '/api/truewave'
+      path: '/api/truewave'
+      fullPath: '/api/truewave'
+      preLoaderRoute: typeof ApiTruewaveRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/coach_/$pass': {
@@ -626,6 +666,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProgressRoute: ProgressRoute,
   SetupRoute: SetupRoute,
   TeacherRoute: TeacherRoute,
+  TruewaveRoute: TruewaveRoute,
   TryRoute: TryRoute,
   ApiClientErrorRoute: ApiClientErrorRoute,
   ApiClientPerfRoute: ApiClientPerfRoute,
@@ -636,6 +677,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiHealthRoute: ApiHealthRoute,
   ApiMorningRoute: ApiMorningRoute,
   ApiTapeRoute: ApiTapeRoute,
+  ApiTruewaveRoute: ApiTruewaveRoute,
   CoachPassRoute: CoachPassRoute,
   JoinPassRoute: JoinPassRoute,
   TeacherReviewIdRoute: TeacherReviewIdRoute,

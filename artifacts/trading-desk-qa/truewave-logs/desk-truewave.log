@@ -1,0 +1,14 @@
+note: 1366: 「已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號」 starts 1080px down the lobby, below the first screen (900px)
+note: 1366: the guest's /truewave says a key needs an account but has no link to sign up (deferred Task 8 minor)
+note: 1366: over the keyed list of 4 the header still says the link's 「收到 3 檔，略過 1 檔」 (ruling R6 keeps last_import)
+note: 1366: link-only stocks (2330 台積電) say 「市場不明」 on /truewave (link items carry no market, Task 2 minor)
+note: 390: 「已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號」 starts 1622px down the lobby, below the first screen (844px)
+note: 390 10/21: folded, the row reads 「股票 20 檔 · 看／改」 and 「你的真波清單從 10/22（四）的教材起才會用」 shows only after 看／改
+note: 390: after the import the lobby's truewave notice starts 1821px down (screen 844px)
+note: 320: 「已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號」 starts 1504px down the lobby, below the first screen (640px)
+note: 320 10/21: folded, the row reads 「股票 20 檔 · 看／改」 and 「你的真波清單從 10/22（四）的教材起才會用」 shows only after 看／改
+note: 320: after the import the lobby's truewave notice starts 1743px down (screen 640px)
+scanned 443 responses (90 API), 1742 runtime files
+FAILURES:
+320: the start button is below the plan's first screen (bottom 670px of 640)
+exit 1

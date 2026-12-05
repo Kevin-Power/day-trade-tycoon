@@ -27,7 +27,7 @@ async function fixture(run: (tools: {
   const directory = await mkdtemp(join(tmpdir(), "guest-link-test-"));
   const db = new PGlite({ dataDir: join(directory, "pglite") });
   try {
-    for (const migration of ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql"])
+    for (const migration of ["0001_auth.sql", "0003_classroom.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql", "0009_daily_questions.sql", "0012_truewave.sql"])
       await db.exec(await readFile(new URL("../../migrations/" + migration, import.meta.url), "utf8"));
     await run({
       db,
@@ -140,6 +140,43 @@ test("purges only anonymous users older than 30 days, at most the limit", () => 
   assert.equal(await count(`SELECT count(*) FROM "user" WHERE id IN ('fresh','oldMember')`), 2);
   assert.equal(await count(`SELECT count(*) FROM "user" WHERE id IN ('old1','old2')`), 0);
   assert.equal(await count("SELECT count(*) FROM morning_sessions WHERE user_id IN ('old1','old2')"), 0);
+}));
+
+test("the newer truewave list wins when a guest signs in", () => fixture(async ({ db, link, addUser }) => {
+  const list = (user: string, code: string, received: string) => db.query(
+    `INSERT INTO truewave_watchlists(user_id, source, items, received_at) VALUES($1, 'link', $2::jsonb, $3)`,
+    [user, JSON.stringify([{ code, fromDate: "2026-12-01" }]), received]);
+  const codes = async (user: string) => ((await db.query<{ items: { code: string }[] }>(
+    "SELECT items FROM truewave_watchlists WHERE user_id = $1", [user])).rows[0]?.items ?? []).map((item) => item.code);
+  // guest newer -> account gets the guest's
+  await addUser("guest", true);
+  await addUser("acct", false);
+  await list("guest", "2330", "2026-12-05T12:00:00Z");
+  await list("acct", "2317", "2026-12-01T12:00:00Z");
+  assert.equal((await link("guest", "acct")).linked, true);
+  assert.deepEqual(await codes("acct"), ["2330"]);
+  // account newer -> account keeps its own
+  await addUser("guest2", true);
+  await addUser("acct2", false);
+  await list("guest2", "2330", "2026-12-01T12:00:00Z");
+  await list("acct2", "2317", "2026-12-05T12:00:00Z");
+  await link("guest2", "acct2");
+  assert.deepEqual(await codes("acct2"), ["2317"]);
+  // only the guest has a list -> it moves
+  await addUser("guest3", true);
+  await addUser("acct3", false);
+  await list("guest3", "3037", "2026-12-05T12:00:00Z");
+  await link("guest3", "acct3");
+  assert.deepEqual(await codes("acct3"), ["3037"]);
+  // account has a working key -> the account's list stays even if the guest's is newer
+  await addUser("guest4", true);
+  await addUser("acct4", false);
+  await list("guest4", "2330", "2026-12-05T12:00:00Z");
+  await list("acct4", "2317", "2026-12-01T12:00:00Z");
+  await db.query("INSERT INTO truewave_keys(user_id, key_ciphertext, status) VALUES('acct4', 'v1.x', 'ok')");
+  await link("guest4", "acct4");
+  assert.deepEqual(await codes("acct4"), ["2317"]);
+  assert.equal(Number((await db.query<{ count: number }>("SELECT count(*) FROM truewave_watchlists WHERE user_id LIKE 'guest%'")).rows[0]!.count), 0);
 }));
 
 test("guest daily answers move to the account unless it already answered", () => fixture(async ({ db, link, addUser }) => {

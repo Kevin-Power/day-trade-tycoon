@@ -26,6 +26,9 @@ import {
   retiredCatalog,
   textOnlyCatalog,
 } from "./morning-data.server.ts";
+import { splitForLesson, taipeiDate } from "./truewave.ts";
+import { overlayTruewave } from "./truewave-picker.ts";
+import { readTruewaveList } from "./truewave-store.server.ts";
 
 type SessionRow = { id: string; state_json: MorningStoredState | string };
 function stored(row: SessionRow): MorningStoredState {
@@ -174,6 +177,27 @@ async function replyTo(action: MorningAction, market: MorningMarket, date: strin
   return step(state, await source);
 }
 
+/**
+ * The day's picker for this learner (2026-12-06): with their 真波股研 watch list laid over it (overlayTruewave), as
+ * a new object; the shared picker as it is when they have no list. The list's stocks are read through the request's
+ * MorningMarket, so a transaction never reads them: a list it meets unread is a MarketMiss, read outside and run again.
+ */
+async function withTruewave(sql: Sql, userId: string, market: MorningMarket, picker: LessonPicker): Promise<LessonPicker> {
+  const list = await readTruewaveList(sql, userId);
+  if (!list?.items.length) return picker;
+  const { due, later } = splitForLesson(list.items, picker.date);
+  const choice = due.length ? await market.truewave(picker.date, due) : { codes: [], focus: null, over: 0 };
+  return overlayTruewave(picker, {
+    due,
+    picked: choice.codes,
+    over: choice.over,
+    focus: choice.focus,
+    total: list.items.length,
+    later,
+    receivedDate: taipeiDate(list.receivedAt),
+  });
+}
+
 /** A new run's stocks: 1–80 different listed stocks of the day's picker, the plan's 主角股 one of them. */
 function checkStart(action: Extract<MorningAction, { action: "start" }>, picker: LessonPicker): void {
   const { codes } = action;
@@ -234,7 +258,7 @@ export async function loadMorningSession(sql: Sql, userId: string, options: Morn
       if (book) response.book = book;
       if (state.completed) {
         const picker = await market.picker(date, guest);
-        if (picker) response.picker = picker;
+        if (picker) response.picker = await withTruewave(sql, userId, market, picker);
       }
       return response;
     } catch (error) {
@@ -244,8 +268,9 @@ export async function loadMorningSession(sql: Sql, userId: string, options: Morn
       if (target.from === "open-run") pickerDate = target.days[0];
     }
   }
-  const picker = await market.picker(pickerDate, guest);
-  if (!picker) throw new MorningError(400, NOT_OPEN);
+  const dayList = await market.picker(pickerDate, guest);
+  if (!dayList) throw new MorningError(400, NOT_OPEN);
+  const picker = await withTruewave(sql, userId, market, dayList);
   return { catalog: await market.pickerCatalog(picker, guest), state: null, ...shared, picker, ...(blockedRun ? { blockedRun } : {}) };
 }
 

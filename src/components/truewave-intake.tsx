@@ -1,0 +1,75 @@
+import { useEffect, useRef } from "react";
+import { useCurrentUserState } from "@/lib/auth/use-current-user";
+import { useGate } from "@/lib/gate/context";
+import {
+  NOTICE_EVENT,
+  TRUEWAVE_CHANGED_EVENT,
+  browserStorage,
+  capturePendingLink,
+  clearPendingLink,
+  importOutcome,
+  readPendingLink,
+  saveNotice,
+  strippedSearch,
+} from "@/lib/truewave-intake";
+
+/**
+ * Takes a 真波股研 link's codes out of the address bar, keeps them while the gate and sign-in are in the way, and
+ * posts them once someone (an account or a guest) is signed in. Renders nothing; a normal visit changes nothing.
+ */
+export function TruewaveIntake() {
+  const { user, guest } = useCurrentUserState();
+  const { unlocked } = useGate();
+  const id = user?.id ?? guest?.id ?? null;
+  const captured = useRef(false);
+  const sending = useRef(false);
+
+  // The gate screen replaces the page and keeps the URL, so this runs once the gate is open.
+  useEffect(() => {
+    if (captured.current) return;
+    captured.current = true;
+    const link = capturePendingLink(window.location.search, browserStorage(), Date.now());
+    if (!link) return;
+    try {
+      const next = `${window.location.pathname}${strippedSearch(window.location.search)}${window.location.hash}`;
+      window.history.replaceState(window.history.state, "", next);
+    } catch {
+      /* the address bar keeps the parameters; the pending link is already saved */
+    }
+    window.dispatchEvent(new Event(NOTICE_EVENT));
+  }, []);
+
+  useEffect(() => {
+    if (!id || !unlocked || sending.current) return;
+    const storage = browserStorage();
+    const pending = readPendingLink(storage, Date.now());
+    if (!pending) return;
+    sending.current = true;
+    void (async () => {
+      let status: number | null = null;
+      let body: unknown = null;
+      try {
+        const response = await fetch("/api/truewave", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ action: "import", codes: pending.codes, full: pending.full, badFormat: pending.badFormat }),
+        });
+        status = response.status;
+        body = await response.json().catch(() => null);
+      } catch {
+        /* offline: status stays null and the link waits for the next load */
+      } finally {
+        sending.current = false;
+      }
+      // Only 2xx and 400 settle the link; 401, 403, 408, 429, 5xx and network errors keep it for the next load.
+      const outcome = importOutcome(status, body, Date.now());
+      if (!outcome.clear) return;
+      clearPendingLink(storage);
+      if (outcome.notice) saveNotice({ ...outcome.notice, userId: id }, storage);
+      if (outcome.changed) window.dispatchEvent(new Event(TRUEWAVE_CHANGED_EVENT));
+      window.dispatchEvent(new Event(NOTICE_EVENT));
+    })();
+  }, [id, unlocked]);
+
+  return null;
+}

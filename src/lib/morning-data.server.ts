@@ -15,6 +15,7 @@ import {
   listLessonDays,
   parseLessonId,
   runBookCell,
+  truewaveChoice,
   type RunSource,
 } from "./lessons/daily-lessons.server.ts";
 import { STOCK_CATALOGUE } from "./market/universe.ts";
@@ -342,9 +343,19 @@ export class MorningMarket {
     );
   }
 
-  /** The catalog shown before a run, from this audience's picker of the day. */
-  pickerCatalog(picker: LessonPicker, guest: boolean): Promise<MorningCatalog> {
-    return this.#get(`catalog|${guest}|${picker.date}`, () => pickerCatalog(this.dir, picker));
+  /**
+   * The catalog shown before a run, from this audience's picker of the day, kept by its defaults: a learner's 真波
+   * list (2026-12-06) gives the picker other defaults. Its note is always the picker's own (two pickers can share
+   * defaults and differ in wording, for example when a code with no data joins the list in between).
+   */
+  async pickerCatalog(picker: LessonPicker, guest: boolean): Promise<MorningCatalog> {
+    const catalog = await this.#get(`catalog|${guest}|${picker.date}|${picker.defaults.join(",")}`, () => pickerCatalog(this.dir, picker));
+    return { ...catalog, note: { ...picker.note } };
+  }
+
+  /** The stocks of a learner's 真波 list a run can start on that day, their 主角股 and how many the cap cut (truewaveChoice). */
+  truewave(date: string, codes: readonly string[]): Promise<{ codes: string[]; focus: string | null; over: number }> {
+    return this.#get(`truewave|${date}|${codes.join(",")}`, () => truewaveChoice(this.dir, date, codes));
   }
 
   runSource(date: string, codes: readonly string[], guest: boolean): Promise<RunSource> {

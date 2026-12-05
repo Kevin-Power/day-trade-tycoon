@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { loadMorningSession, mutateMorningSession } from "./morning-session.server.ts";
+import { MorningMarket } from "./morning-data.server.ts";
+import { loadMorningSession, mutateMorningSession, serveMorningRequest, type MorningDb } from "./morning-session.server.ts";
 import type { MorningReply, MorningResponse, MorningState } from "./morning.ts";
-import { SIX, twoTrades, withClassroom, withMarket, writeDay, type Classroom } from "./morning-fixtures.ts";
+import { SIX, sqlFor, twoTrades, withClassroom, withMarket, writeDay, type Classroom } from "./morning-fixtures.ts";
+import { saveLinkList } from "./truewave-store.server.ts";
 
 const MAIN = "fubon-20261028-am";
 const OTHER = "fubon-20261027-am";
@@ -195,5 +197,111 @@ test("finishing still celebrates when an older record is unreadable", () => with
     const done = await act({ action: "finish", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, reflection: "照計畫。" }, 100, "member");
     assert.equal(done.state!.completed, true);
     assert.equal(done.celebration!.points, 25);
+  });
+}));
+
+// ── 2026-12-06: the 真波股研 watch list as the default from the lesson after it arrived ────────────────────────────
+
+/** 10/27 14:02 Taipei: the list counts from the 10/28 lesson on. */
+const RECEIVED = Date.parse("2026-10-27T14:02:00+08:00");
+function saveList(classroom: Classroom, user: string, codes: string[]) {
+  const summary = { at: RECEIVED, saved: codes.length, badFormat: 0, notHere: 0, full: false };
+  return classroom.tx((sql) => saveLinkList(sql, user, codes.map((code) => ({ code, name: code })), summary, RECEIVED));
+}
+const listOf = (picker: NonNullable<MorningResponse["picker"]>) =>
+  ({ kind: "standard", defaults: picker.defaults, note: picker.note, focus: picker.focus });
+
+test("a member's GET shows their truewave list from the day after it arrived", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    const { read, act } = tools(classroom, dir);
+    const plain = (await read("bob")).picker!;
+    await saveList(classroom, "alice", ["2454", "6488", "1101"]);
+    const day = await read("alice");
+    const truewave = {
+      defaults: ["2454", "1101"], // the most traded first: no 過前高 in these mornings
+      note: { title: "預設：你的真波觀察清單（10/27 收到，2 檔）", detail: "清單 3 檔：1 檔本站沒有行情" },
+      focus: { code: "2454", by: "recommended" },
+    };
+    assert.deepEqual(day.picker, { ...plain, ...truewave, listKind: "truewave", alternative: listOf(plain) });
+    assert.deepEqual(day.catalog.symbols.map((symbol) => symbol.code), truewave.defaults);
+    assert.deepEqual(day.catalog.note, truewave.note);
+    assert.deepEqual((await read("bob")).picker, plain, "nobody else sees the list");
+    // The day the list arrived on: its picker as usual, with the line saying when the list starts.
+    const before = await read("alice", OTHER);
+    assert.deepEqual(before.picker, {
+      ...(await read("bob", OTHER)).picker!,
+      truewaveLine: "你的真波清單從 10/28（三）的教材起才會用（預計收盤後約 17:30 上架）",
+      truewaveShort: "你的真波清單 10/28（三）起才會用",
+    });
+    assert.equal(before.picker!.listKind, undefined);
+
+    // A run on the list has no desk note (R11); once it is finished, the day's picker comes back with the list.
+    const plan = { exerciseId: "first-order", bias: "observe", focusCode: "2454", reason: "先觀察", entry: "條件成立再進場", stop: "理由消失時離場" };
+    const run = (await act({ action: "start", requestId: randomUUID(), codes: truewave.defaults, plan }));
+    assert.equal(run.catalog.note, undefined);
+    await act({ action: "finish", requestId: randomUUID(), id: run.state!.id, expectedRevision: 0, reflection: "照計畫。" }, 10);
+    const done = await read("alice");
+    assert.equal(done.state!.completed, true);
+    assert.equal(done.picker!.listKind, "truewave");
+
+    // A guest's list works the same; the other choice is the guests' own default.
+    await saveList(classroom, "guest", ["2454", "1101"]);
+    const guestPlain = (await read("guest2", null)).picker!;
+    const guest = (await read("guest", null)).picker!;
+    assert.equal(guest.listKind, "truewave");
+    assert.deepEqual(guest.alternative, listOf(guestPlain));
+
+    // The teacher's class day: the class list stays the default, the learner's list is the other choice.
+    const now = Date.now();
+    const classGet = async (user: string) => {
+      const market = new MorningMarket(dir, {
+        classLesson: () => ({ date: "2026-10-28", focusCode: "2603", until: now + 3_600_000, setAt: now, setBy: "teacher" }),
+        now: () => now,
+      });
+      return served(await classroom.tx((sql) => loadMorningSession(sql, user, { market }))).picker!;
+    };
+    const classDay = await classGet("bob");
+    assert.deepEqual(classDay.focus, { code: "2603", by: "teacher" });
+    await saveList(classroom, "bob", ["2454", "6488", "1101"]);
+    assert.deepEqual(await classGet("bob"), { ...classDay, listKind: "standard", alternative: { kind: "truewave", ...truewave } });
+  });
+}));
+
+test("a list that changes between the reading and the transaction is read again, never inside it", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    let transactions = 0;
+    let beforeTransaction: (() => Promise<unknown>) | undefined;
+    const db: MorningDb = {
+      read: () => sqlFor(classroom.db),
+      transaction: async (run) => {
+        transactions += 1;
+        const hook = beforeTransaction;
+        beforeTransaction = undefined;
+        if (hook) await hook();
+        return classroom.db.transaction((tx) => run(sqlFor(tx)));
+      },
+    };
+    const get = async () => served(await serveMorningRequest(db, "alice", { method: "GET", params: new URLSearchParams() }, { dir }));
+    await saveList(classroom, "alice", ["2454", "1101"]);
+    assert.deepEqual((await get()).picker!.defaults, ["2454", "1101"]);
+    assert.equal(transactions, 1, "the list's stocks were read before the transaction");
+    // Another tab brings a new list in between: the transaction meets stocks it did not read and runs again.
+    beforeTransaction = () => saveList(classroom, "alice", ["2317"]);
+    const raced = await get();
+    assert.deepEqual(raced.picker!.defaults, ["2317"]);
+    assert.deepEqual(raced.catalog.symbols.map((symbol) => symbol.code), ["2317"]);
+    assert.equal(raced.catalog.note!.title, "預設：你的真波觀察清單（10/27 收到，1 檔）");
+    assert.equal(transactions, 4, "aborted for the list's stocks, then for their catalog, then served");
+    // Then a 上櫃 code joins it: the same defaults (the same cached catalog), other wording. The catalog carries the
+    // picker's own note, not the one it was first read with.
+    beforeTransaction = () => saveList(classroom, "alice", ["2317", "6488"]);
+    const reworded = await get();
+    assert.deepEqual(reworded.picker!.defaults, ["2317"]);
+    const note = { title: "預設：你的真波觀察清單（10/27 收到，1 檔）", detail: "清單 2 檔：1 檔本站沒有行情" };
+    assert.deepEqual(reworded.picker!.note, note);
+    assert.deepEqual(reworded.catalog.note, note);
+    assert.equal(transactions, 6, "aborted once for the new list's stocks, then served with the catalog already read");
   });
 }));

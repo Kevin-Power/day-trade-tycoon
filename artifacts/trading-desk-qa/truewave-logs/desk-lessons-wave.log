@@ -1,0 +1,260 @@
+{
+ "1-picker-api": {
+  "2026-10-27": {
+   "stocks": 88,
+   "defaults": 63,
+   "note": {
+    "title": "預設：前一交易日熱門當沖股（10/22 盤後）",
+    "detail": "名單 70 檔：上櫃 2 檔不在教材範圍，另 5 檔這天沒有可練習的資料"
+   }
+  },
+  "2026-10-22": {
+   "stocks": 90,
+   "defaults": 20,
+   "note": {
+    "title": "前一交易日沒有熱門當沖名單，改用成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下",
+    "detail": null
+   }
+  },
+  "2026-10-21": {
+   "stocks": 90,
+   "defaults": 12,
+   "note": {
+    "title": "預設：前一交易日熱門當沖股（10/20 盤後）",
+    "detail": "名單 14 檔：上櫃 1 檔不在教材範圍，另 1 檔這天沒有可練習的資料"
+   }
+  }
+ },
+ "1-picker-desk": {
+  "2026-10-27": {
+   "title": "預設：前一交易日熱門當沖股（10/22 盤後）",
+   "details": [
+    "名單 70 檔：上櫃 2 檔不在教材範圍，另 5 檔這天沒有可練習的資料"
+   ],
+   "chosen": 63
+  },
+  "2026-10-22": {
+   "title": "前一交易日沒有熱門當沖名單，改用成交值前 20 名，先挑成交量 1 萬張以上、股價 2,000 元以下",
+   "details": [],
+   "chosen": 20
+  },
+  "2026-10-21": {
+   "title": "預設：前一交易日熱門當沖股（10/20 盤後）",
+   "details": [
+    "名單 14 檔：上櫃 1 檔不在教材範圍，另 1 檔這天沒有可練習的資料"
+   ],
+   "chosen": 12
+  }
+ },
+ "noTradeYet": {
+  "chip": "買一賣一",
+  "source": "下一分鐘起顯示這檔的五檔",
+  "empty": "尚無成交",
+  "pressure": false,
+  "bids": [],
+  "asks": [],
+  "hero": "裕隆2201",
+  "heroPrice": "—",
+  "chartSource": "富邦逐筆／證交所大盤",
+  "index": null
+ },
+ "thinRun": {
+  "id": "9a436cf0-fe6c-4682-9dd4-5b3be4febdd0",
+  "deltas": 29
+ },
+ "2-no-trade-minutes": {
+  "firstCell": 6,
+  "fill": {
+   "ms": 373314,
+   "price": 375.5
+  },
+  "quietCells": [
+   7,
+   8,
+   13,
+   15,
+   17,
+   20,
+   23,
+   24,
+   25,
+   29
+  ]
+ },
+ "gapView": {
+  "chip": "買一賣一",
+  "source": "這段時間沒有五檔資料",
+  "empty": null,
+  "pressure": false,
+  "bids": [
+   {
+    "price": "145.5",
+    "lots": "—"
+   }
+  ],
+  "asks": [
+   {
+    "price": "146.0",
+    "lots": "—"
+   }
+  ],
+  "hero": "長榮2603",
+  "heroPrice": "146.0",
+  "chartSource": "富邦逐筆／證交所大盤",
+  "index": null
+ },
+ "4-books-gap": {
+  "gapCell": 4,
+  "gaps": [
+   [
+    240000,
+    300000
+   ]
+  ]
+ },
+ "realBook": {
+  "chip": "真實五檔",
+  "source": "",
+  "empty": null,
+  "pressure": true,
+  "bids": [
+   {
+    "price": "1465",
+    "lots": "163"
+   },
+   {
+    "price": "1460",
+    "lots": "141"
+   },
+   {
+    "price": "1455",
+    "lots": "233"
+   },
+   {
+    "price": "1450",
+    "lots": "6"
+   },
+   {
+    "price": "1445",
+    "lots": "89"
+   }
+  ],
+  "asks": [
+   {
+    "price": "1470",
+    "lots": "245"
+   },
+   {
+    "price": "1475",
+    "lots": "45"
+   },
+   {
+    "price": "1480",
+    "lots": "190"
+   },
+   {
+    "price": "1485",
+    "lots": "10"
+   },
+   {
+    "price": "1490",
+    "lots": "123"
+   }
+  ],
+  "hero": "台積電2330",
+  "heroPrice": "1465",
+  "chartSource": "富邦逐筆／證交所大盤",
+  "index": null
+ },
+ "5-real-book": {
+  "levels": [
+   5,
+   5
+  ],
+  "frames": 47
+ },
+ "topOnly": {
+  "chip": "買一賣一",
+  "source": "這天沒有五檔掛單資料",
+  "empty": null,
+  "pressure": false,
+  "bids": [
+   {
+    "price": "1425",
+    "lots": "—"
+   }
+  ],
+  "asks": [
+   {
+    "price": "1430",
+    "lots": "—"
+   }
+  ],
+  "hero": "台積電2330",
+  "heroPrice": "1425",
+  "chartSource": "富邦逐筆",
+  "index": "本教材沒有大盤資料"
+ },
+ "3-top-only-book": {
+  "bid": {
+   "price": "1425",
+   "lots": "—"
+  },
+  "ask": {
+   "price": "1430",
+   "lots": "—"
+  }
+ },
+ "stepsSummary": {
+  "stocks": 63,
+  "start": {
+   "raw": 7862,
+   "gzip": 2084,
+   "brotli": 1920,
+   "ms": 8.7
+  },
+  "snapshot": {
+   "raw": 167877,
+   "gzip": 34898,
+   "brotli": 32920,
+   "ms": 11.8
+  },
+  "worst": {
+   "raw": 63737,
+   "gzip": 16642,
+   "brotli": 15557,
+   "ms": 10,
+   "medianMs": 9.2,
+   "trades": 1741
+  }
+ },
+ "6-step-size-and-time": {
+  "stocks": 63,
+  "start": {
+   "raw": 7862,
+   "gzip": 2084,
+   "brotli": 1920,
+   "ms": 8.7
+  },
+  "snapshot": {
+   "raw": 167877,
+   "gzip": 34898,
+   "brotli": 32920,
+   "ms": 11.8
+  },
+  "worst": {
+   "raw": 63737,
+   "gzip": 16642,
+   "brotli": 15557,
+   "ms": 10,
+   "medianMs": 9.2,
+   "trades": 1741
+  }
+ },
+ "7-guest-no-list": {
+  "replies": 18,
+  "api": 17,
+  "pickers": 3
+ }
+}
+Daily lessons on the fixture: picker, quiet minutes, books, step size and the guest: all checks pass.

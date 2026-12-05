@@ -1,6 +1,7 @@
 // Disposable QA server for trading-desk checks: temporary PGlite data, loopback ports only.
 // Never touches the production service or its data. Stop it with scripts/qa/desk-stop.mjs.
-// Usage: PORT_APP=<app> PORT_PROXY=<proxy> [QA_RETIRED_RUN=1] [MARKET_DATA_DIR=<real data, read only>] node scripts/qa/desk-server.mjs
+// Usage: PORT_APP=<app> PORT_PROXY=<proxy> [QA_RETIRED_RUN=1] [MARKET_DATA_DIR=<real data, read only>]
+//        [TRUEWAVE_API_BASE=http://127.0.0.1:<fake port>/api/ext/watchlist TRUEWAVE_NOW_ISO=<ISO>] node scripts/qa/desk-server.mjs
 import { fork } from "node:child_process";
 import { createServer, request as forward } from "node:http";
 import { cp, mkdir, mkdtemp, writeFile } from "node:fs/promises";
@@ -45,6 +46,9 @@ async function startApp() {
       CLASSROOM_DOWNLOADS_DIR: downloads,
       MARKET_DATA_DIR: marketData,
       DAILY_NOW_ISO: process.env.DAILY_NOW_ISO ?? "2026-10-19T07:00:00+08:00",
+      // 真波股研 checks (desk-truewave.mjs): a loopback fake truewave and a pinned receive clock, only when set.
+      ...(process.env.TRUEWAVE_API_BASE ? { TRUEWAVE_API_BASE: process.env.TRUEWAVE_API_BASE } : {}),
+      ...(process.env.TRUEWAVE_NOW_ISO ? { TRUEWAVE_NOW_ISO: process.env.TRUEWAVE_NOW_ISO } : {}),
     },
   });
   child.stdout.on("data", (chunk) => (logs += chunk));

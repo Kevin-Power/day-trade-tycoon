@@ -12,6 +12,17 @@ export type PickerSymbol = { code: string; name: string; referencePrice: number;
  */
 export type PickerFocus = { code: string; by: "teacher" | "recommended" };
 
+/**
+ * One default list a picker can show (2026-12-06): the day's usual one ("standard": the 當沖 list or the top 20, or the
+ * teacher's class list) or the learner's own 真波股研 watch list ("truewave"), with its wording and 主角股.
+ */
+export type PickerList = {
+  kind: "standard" | "truewave";
+  defaults: string[];
+  note: { title: string; detail: string | null };
+  focus: PickerFocus | null;
+};
+
 /** A lesson day's stock picker: its practisable stocks by code and the default 自選 with the desk wording for it. */
 export type LessonPicker = {
   lessonId: string;
@@ -23,6 +34,14 @@ export type LessonPicker = {
   booksAvailable: boolean;
   taiexAvailable: boolean;
   focus: PickerFocus | null;
+  /** Which list `defaults` is, when the learner has another one to switch to (`alternative`). */
+  listKind?: "standard" | "truewave";
+  /** The other list 「改用平常預設」／「改用我的真波清單」 switches to. */
+  alternative?: PickerList;
+  /** Why the learner's 真波 list is not used on this day (none of it due yet, or none of it practisable). */
+  truewaveLine?: string;
+  /** The same in one short line, for the folded picker on phones (「你的真波清單 12/07（一）起才會用」). */
+  truewaveShort?: string;
 };
 
 /**
