@@ -89,7 +89,11 @@ export function fetchTruewaveList(
       }
       const text = await readBody(response, maxBytes);
       if (text === null) return { kind: "error", status: 200 };
-      const remote = parseTruewaveResponse(JSON.parse(text));
+      const parsed: unknown = JSON.parse(text);
+      const remote = parseTruewaveResponse(parsed);
+      // Items were sent but none is usable: not a real empty list, so the old list stays.
+      const rawCount = remote && Array.isArray((parsed as { items?: unknown }).items) ? (parsed as { items: unknown[] }).items.length : 0;
+      if (remote && rawCount > 0 && remote.items.length === 0) return { kind: "error", status: 200 };
       return remote ? { kind: "ok", remote } : { kind: "error", status: 200 };
     } catch {
       return { kind: "error", status: response && response.status === 200 ? 200 : null };

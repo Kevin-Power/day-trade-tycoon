@@ -79,6 +79,15 @@ test("a 200 that is not the list is an error, so the old list is kept", async ()
   });
 });
 
+test("a 200 whose items are all unusable is an error, an empty list is fine", async () => {
+  await withServer(json(200, { items: [{ symbol: "2330" }] }), async (base) => {
+    assert.equal((await fetchTruewaveList(KEY, { base })).kind, "error");
+  });
+  await withServer(json(200, { items: [] }), async (base) => {
+    assert.equal((await fetchTruewaveList(KEY, { base })).kind, "ok");
+  });
+});
+
 test("a body over 1 MB is an error", async () => {
   const big = { ...GOOD, padding: "x".repeat(1_100_000) };
   await withServer(json(200, big), async (base) => {
@@ -122,6 +131,10 @@ test("truewaveBase only takes a loopback http override", () => {
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://evil.example:80/api" }), TRUEWAVE_API);
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1.evil.example:80/api" }), TRUEWAVE_API);
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://user@evil.example:80/api" }), TRUEWAVE_API);
+  assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://evil.example:4010/api" }), TRUEWAVE_API);
+  assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1.evil.example:4010/api" }), TRUEWAVE_API);
+  assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://user@127.0.0.1:4010/api" }), TRUEWAVE_API);
+  assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1/api" }), TRUEWAVE_API); // a port is required
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://127.0.0.1:4010/api/ext/watchlist" }), "http://127.0.0.1:4010/api/ext/watchlist");
   assert.equal(truewaveBase({ TRUEWAVE_API_BASE: "http://localhost:4010/x" }), "http://localhost:4010/x");
 });

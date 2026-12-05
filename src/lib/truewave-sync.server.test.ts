@@ -161,3 +161,19 @@ test("an undecryptable key is marked unauthorized without a call", () => fixture
   assert.equal(seen.length, 0);
   assert.equal((await readKeyState(sql, "alice"))?.status, "unauthorized");
 }));
+
+test("a throttled sync and a forced sync started together make exactly one call", () => fixture(async ({ deps, sql, seen }) => {
+  await saveKey(sql, "alice", KEY, SECRET, NOW); // just checked: a plain sync is throttled
+  const [plain, forced] = await Promise.all([syncTruewave(deps, "alice"), syncTruewave(deps, "alice", { force: true })]);
+  assert.equal(plain.ran, false);
+  assert.equal(forced.ran, true);
+  assert.equal(seen.length, 1);
+}));
+
+test("a 200 with only unusable items is an error and the stored list stays", () => fixture(async ({ deps, sql, fake }) => {
+  await saveKey(sql, "alice", KEY, SECRET, NOW - 2 * SYNC_EVERY_MS);
+  await syncTruewave(deps, "alice");
+  fake.body = { items: [{ symbol: "2330" }] };
+  assert.deepEqual(await syncTruewave(deps, "alice", { force: true }), { ran: true, changed: false, status: "error" });
+  assert.deepEqual((await readTruewaveList(sql, "alice"))?.items.map((item) => item.code), ["2330", "2317"]);
+}));

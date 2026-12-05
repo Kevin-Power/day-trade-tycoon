@@ -56,9 +56,11 @@ async function runSync(deps: SyncDeps, userId: string, force: boolean): Promise<
 }
 
 export function syncTruewave(deps: SyncDeps, userId: string, options: { force?: boolean } = {}): Promise<SyncResult> {
+  const force = options.force === true;
   const existing = inFlight.get(userId);
-  if (existing) return existing;
-  const promise = runSync(deps, userId, options.force === true).finally(() => {
+  // A forced call that joined a run which was throttled must still reach Truewave: it runs again after that run.
+  if (existing) return force ? existing.then((result) => (result.ran ? result : syncTruewave(deps, userId, { force: true }))) : existing;
+  const promise = runSync(deps, userId, force).finally(() => {
     inFlight.delete(userId);
   });
   inFlight.set(userId, promise);
