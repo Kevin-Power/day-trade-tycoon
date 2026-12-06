@@ -19,6 +19,8 @@ const cases = [
   { name: "375", width: 375, height: 812, senior: false, iphone: true },
   // The phone clock runs 500 ms fast here: the 09:00 reveal must not depend on it.
   { name: "320", width: 320, height: 700, senior: false, iphone: false, fastClock: true },
+  // iPhone SE 2/3 and iPhone 8: the bottom tabs start at 606px (2026-12-06).
+  { name: "375x667", width: 375, height: 667, senior: false, iphone: true },
   { name: "375-large", width: 375, height: 812, senior: true, iphone: true },
   { name: "820", width: 820, height: 1100, senior: false, iphone: false },
   { name: "1366", width: 1366, height: 900, senior: false, iphone: false },
@@ -55,6 +57,40 @@ const scan = ({ controls, large, scope }) => {
       if (visible(el) && el.getBoundingClientRect().height < 56) shortLarge.push(`${Math.round(el.getBoundingClientRect().height)}px ${id(el)}`);
   return { small, offscreen, short, shortLarge, overflowX: document.documentElement.scrollWidth - document.documentElement.clientWidth };
 };
+
+/**
+ * The start button on the plan's first screen, wholly above the bottom tabs (nav.td-dock, phones and 大字) or the
+ * screen's bottom when there are none, with nothing lying on it; the guest's consent line (recorded when the button is
+ * pressed) likewise (2026-12-06: on 320×640 only 13px of the button showed above the tabs). The desk puts the plan at
+ * the top when it opens, so the plan is put there again first (a size change moves the page).
+ */
+async function startAboveDock(page, fail, where, resized = false) {
+  if (resized) await page.waitForTimeout(400);
+  await page.evaluate(() => document.querySelector(".td-plan")?.scrollIntoView({ block: "start", behavior: "instant" }));
+  await page.waitForTimeout(250);
+  const seen = await page.evaluate(() => {
+    const dock = document.querySelector("nav.td-dock");
+    const limit = dock ? dock.getBoundingClientRect().top : innerHeight;
+    const shown = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), clear: Boolean(hit && (hit === el || el.contains(hit))) };
+    };
+    const button = [...document.querySelectorAll("button")].find((el) => el.textContent.trim().startsWith("用這個計畫開始"));
+    const terms = [...document.querySelectorAll(".td-guest-terms")].find((el) => el.textContent.includes("按下開始，表示你了解"));
+    return { limit: Math.round(limit), dock: Boolean(dock), button: shown(button), terms: shown(terms) };
+  });
+  const below = seen.dock ? `the tab dock (from ${seen.limit}px)` : `the screen (${seen.limit}px)`;
+  for (const [what, box] of [
+    ["start button", seen.button],
+    ["guest statement", seen.terms],
+  ]) {
+    if (!box) fail(`${where}: no ${what} on the plan`);
+    else if (box.top < 0 || box.bottom > seen.limit) fail(`${where}: the ${what} (${box.top}–${box.bottom}px) is not wholly above ${below}`);
+    else if (!box.clear) fail(`${where}: something lies on the ${what}`);
+  }
+}
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 const failures = [];
@@ -104,10 +140,19 @@ for (const item of cases) {
     if ((await breakout.getAttribute("aria-checked")) !== "true") fail("突破前高 is not preselected");
     if (!(await page.getByText("按下開始，表示你了解").isVisible())) fail("guest statement not visible above start");
     const startButton = page.getByRole("button", { name: "用這個計畫開始" });
-    if (item.width < 768) {
-      const box = await startButton.boundingBox();
-      const viewport = page.viewportSize();
-      if (!box || box.y + box.height > viewport.height) fail(`start button is not on the first screen of the plan (bottom ${box && Math.round(box.y + box.height)}px)`);
+    if (item.width < 768 || item.senior) {
+      await startAboveDock(page, fail, item.name);
+      // 大字 on the smallest phones too (2026-12-06), measured on the same page and put back.
+      if (item.senior)
+        for (const [width, height] of [
+          [320, 640],
+          [375, 667],
+        ]) {
+          await page.setViewportSize({ width, height });
+          await startAboveDock(page, fail, `${item.name} at ${width}x${height}`, true);
+        }
+      await page.setViewportSize({ width: item.width, height: item.height });
+      await page.waitForTimeout(300);
     }
     await check("plan");
     if (item.name === "320") {
