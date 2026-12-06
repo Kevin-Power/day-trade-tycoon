@@ -71,3 +71,24 @@ test("phones held sideways put the 江波圖 beside the quote, at most 300px tal
   assert.ok(areas && /\[data-layout="phone"\] \.td-center/.test(areas.blocks.at(-1)!));
   assert.match(areas.value, /^"pane hero"\s+"pane bar"\s+"pane \."$/);
 });
+
+test("the plan's start bar rests on the bottom tabs where the trade bar does, on touch layouts only (2026-12-06)", () => {
+  const desk = sheets.find(({ name }) => name === "trading-desk.css")!.rules;
+  const bottoms = (part: string) =>
+    desk.filter((rule) => rule.property === "bottom" && rule.blocks.at(-1)!.endsWith(part)).map((rule) => rule.value);
+  // Phones (60px tabs), 大字 (56px) and phones held sideways (48px), in that order for both bars.
+  const tabs = bottoms(".td-tradebar");
+  assert.equal(tabs.length, 3);
+  assert.deepEqual(bottoms('.td-plan-start[data-pinned="true"]'), tabs);
+  const sticky = desk.filter((rule) => rule.property === "position" && rule.value === "sticky" && rule.blocks.at(-1)!.includes(".td-plan-start"));
+  assert.deepEqual(
+    sticky.map((rule) => rule.blocks.at(-1)),
+    ['.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"]'],
+  );
+  // A scrolling plan would hold the bar inside it: on touch layouts the page scrolls, not the plan.
+  const overflow = desk.filter((rule) => rule.property === "overflow" && /\.td-plan$/.test(rule.blocks.at(-1)!));
+  assert.deepEqual(
+    overflow.map((rule) => `${rule.blocks.at(-1)} ${rule.value}`),
+    [".trading-desk .td-plan auto", '.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan visible'],
+  );
+});

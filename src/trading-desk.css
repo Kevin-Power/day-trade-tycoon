@@ -3587,6 +3587,55 @@ html:has(.trading-desk) #app {
   font-size: 15px;
 }
 
+/* 「用這個計畫開始」 above the bottom tabs (2026-12-06). The guest's consent line and the button are one block (a plain
+   block elsewhere, laid out as before). On a 320×640 phone only 13px of the button showed over the tabs, and a class
+   day or the 真波 line hid all of it with the consent line. Phones and 大字: the block is a bar resting on the tabs
+   while the plan's first screen runs under them; once the page reaches it, it scrolls on with the plan (觸價單 and
+   看／改 follow it as before). Pressing it records the guest's consent, so the line stays in the bar. It pins
+   whenever a template is chosen (data-pinned), 看／改 open or not: it sits before 看／改, so pinned it can only lie
+   on the templates above it. 自己寫 puts it after the fields, unpinned, so it never lies on them. */
+/* A scrolling box would hold the bar inside it; on phones and in 大字 the page scrolls, not the plan. */
+.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan {
+  overflow: visible;
+}
+.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"] {
+  position: sticky;
+  bottom: calc(60px + var(--td-hairline) + env(safe-area-inset-bottom));
+  z-index: 2;
+  display: grid;
+  gap: 6px;
+  /* Edge to edge in the plan card: its padding is p-3, sm:p-4 (0.75rem, 1rem from 640px wide), which 大字 scales. */
+  margin-inline: -0.75rem;
+  padding: 8px 0.75rem;
+  background: var(--td-panel);
+  border-top: var(--td-hairline) solid var(--td-line-strong);
+}
+.trading-desk[data-layout="senior"] .td-plan-start[data-pinned="true"] {
+  bottom: calc(56px + var(--td-hairline) + env(safe-area-inset-bottom));
+}
+@media (min-width: 640px) {
+  .trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"] {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+  }
+}
+/* Even lines, so the last is never one or two characters alone (320px wide). */
+.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"] .td-guest-terms {
+  text-wrap: balance;
+}
+/* It records the guest's consent: 14px on phones (16px elsewhere), a little tighter than the page's text. */
+.trading-desk[data-layout="phone"] .td-plan-start[data-pinned="true"] .td-guest-terms {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.trading-desk[data-layout="senior"] .td-plan-start[data-pinned="true"] .td-guest-terms {
+  line-height: 1.4;
+}
+/* A plan picked by arrow keys or a screen reader is brought into view above the bar, not under it. */
+.trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan .td-template {
+  scroll-margin-bottom: calc(220px + env(safe-area-inset-bottom));
+}
+
 /* First-time coach marks: dim the desk, ring the parts each step names */
 .trading-desk .td-coach {
   position: fixed;
@@ -6073,6 +6122,9 @@ html:has(.trading-desk) #app {
     padding-bottom: calc(48px + var(--td-hairline) + env(safe-area-inset-bottom));
   }
   .trading-desk[data-layout="phone"] .td-tradebar {
+    bottom: calc(48px + var(--td-hairline) + env(safe-area-inset-bottom));
+  }
+  .trading-desk[data-layout="phone"] .td-plan-start[data-pinned="true"] {
     bottom: calc(48px + var(--td-hairline) + env(safe-area-inset-bottom));
   }
   .trading-desk[data-layout="phone"] .sim-ticket .sim-submit:not(:disabled) {

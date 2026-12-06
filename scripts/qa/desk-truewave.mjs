@@ -19,8 +19,9 @@
 //      runtime's files are scanned for them too. Only the fake's calls made during this run are judged (its log is
 //      counted at the start), so an earlier run's calls never make a check pass.
 // Findings B1–B7 (docs/truewave-watchlist-2026-12-06.md, fixed in the final wave) are failures, prefixed 「B1:」–「B7:」:
-// B1 the start button on the plan's first screen (desk-guest's rule) on 390×844, 375×667 and 320×640, on a day the list
-// counts and on one it does not, and for a plain guest with no list; B2 the short 「你的真波清單 …起才會用」 line in
+// B1 the start button and the guest's consent line on the plan's first screen, wholly above the bottom tabs
+// (desk-guest's rule, 2026-12-06) on 390×844, 375×667 and 320×640, on a day the list counts and on one it does not,
+// and for a plain guest with no list; B2 the short 「你的真波清單 …起才會用」 line in
 // view while the phone picker is folded; B3 the lobby's truewave lines (before and after the import) on the lobby's
 // first screen; B4 link stocks the site has say 上市; B5 no link 「收到 N 檔」 line over a keyed list; B6 the guest's
 // /truewave links to sign-up; B7 the key box above the list for anyone without a key, with where 真波 shows the key.
@@ -171,9 +172,11 @@ const title = (page) => text(page.locator(".td-picker-note-title"));
 const chosen = (page) => page.$$eval(".td-picker-list .td-picker-row", (rows) => rows.map((row) => row.dataset.code));
 const sameSet = (a, b) => a.length === b.length && a.every((code) => b.includes(code));
 /**
- * desk-guest's rule on phones: the start button on the plan's first screen (one tap from the lobby to 09:00). The desk
- * scrolls its plan (.td-plan) to the top when the plan opens, so the plan is put there again before measuring (a day
- * change or 看／改 may have moved the page since).
+ * desk-guest's rule on phones: the start button on the plan's first screen (one tap from the lobby to 09:00), wholly
+ * above the bottom tabs (nav.td-dock) with nothing lying on it, and so is the guest's consent line, which pressing it
+ * records (2026-12-06: the tabs used to cover the button, from 579px on 320×640). Every phone walk here is a guest.
+ * The desk scrolls its plan (.td-plan) to the top when the plan opens, so the plan is put there again before measuring
+ * (a day change or 看／改 may have moved the page since).
  */
 async function startOnFirstScreen(page, where, height) {
   const placed = await page.evaluate(() => {
@@ -183,14 +186,31 @@ async function startOnFirstScreen(page, where, height) {
   });
   if (!placed) fail(`${where}: no plan (.td-plan) on screen to measure`);
   await page.waitForTimeout(250);
-  const box = await page.getByRole("button", { name: "用這個計畫開始" }).boundingBox();
-  const dock = await page.locator("nav.td-dock").first().boundingBox().catch(() => null);
-  const bottom = box && Math.round(box.y + box.height);
-  results[`${where}-start`] = { bottom, dockTop: dock && Math.round(dock.y), screen: height };
-  if (!box || box.y + box.height > height) fail(`B1: ${where}: the start button is below the plan's first screen (bottom ${bottom}px of ${height})`);
-  // The tab dock covering the button is older than this feature (the plain guest's button is under it too on small
-  // phones), so it stays a note.
-  else if (dock && box.y + box.height > dock.y) note(`${where} (pre-existing): the start button's bottom (${bottom}px) is under the tab dock (from ${Math.round(dock.y)}px)`);
+  const seen = await page.evaluate(() => {
+    const dock = document.querySelector("nav.td-dock");
+    const shown = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { top: Math.round(r.top), bottom: Math.round(r.bottom), clear: Boolean(hit && (hit === el || el.contains(hit))) };
+    };
+    return {
+      dockTop: dock ? Math.round(dock.getBoundingClientRect().top) : null,
+      button: shown([...document.querySelectorAll("button")].find((el) => el.textContent.trim().startsWith("用這個計畫開始"))),
+      terms: shown([...document.querySelectorAll(".td-guest-terms")].find((el) => el.textContent.includes("按下開始，表示你了解"))),
+    };
+  });
+  const limit = seen.dockTop ?? height;
+  results[`${where}-start`] = { bottom: seen.button?.bottom, dockTop: seen.dockTop, screen: height, termsTop: seen.terms?.top, termsBottom: seen.terms?.bottom };
+  for (const [what, box] of [
+    ["the start button", seen.button],
+    ["the guest's consent line", seen.terms],
+  ]) {
+    if (!box) fail(`B1: ${where}: no ${what.slice(4)} on the plan`);
+    else if (box.top < 0 || box.bottom > limit)
+      fail(`B1: ${where}: ${what} (${box.top}–${box.bottom}px) is not wholly above ${seen.dockTop === null ? `the screen (${height}px)` : `the tab dock (from ${limit}px)`}`);
+    else if (!box.clear) fail(`B1: ${where}: something lies on ${what}`);
+  }
 }
 /** Is 「真波」 anywhere on the screen now (a visible leaf element)? */
 const truewaveOnScreen = (page) =>
@@ -613,7 +633,7 @@ for (const viewport of mode === "day" ? PHONES : []) {
   await context.close();
 }
 
-// ── A plain student (no link): nothing of 真波 anywhere, the start button where it always was ─────────────────────
+// ── A plain student (no link): nothing of 真波 anywhere, the start button above the tabs ─────────────────────────
 for (const viewport of mode === "day" ? PHONES.filter((phone) => phone.name !== "390") : []) {
   const where = `plain-${viewport.name}`;
   const context = await phoneContext(viewport);
