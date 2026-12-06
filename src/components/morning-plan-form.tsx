@@ -167,8 +167,9 @@ export function PlanForm({
   );
   // 自動出場 sits right under the start button, so the button stays on a phone's first screen.
   // 2026-12-06: the guest's consent line and the button are one block. On phones and in 大字 it stays just above the
-  // bottom tabs while the plan's first screen runs under them (trading-desk.css, .td-plan-start), but only above the
-  // folded 看／改: with 自己寫 it comes after the fields and must never lie on them.
+  // bottom tabs while the plan's first screen runs under them (trading-desk.css, .td-plan-start) whenever a template
+  // is chosen, 看／改 open or not (it sits before 看／改, so it only ever lies on the templates). With 自己寫 it comes
+  // after the fields and is not pinned, so it never lies on them.
   const startBlock = (
     <>
       <div className="td-plan-start" data-pinned={choice !== "custom"}>

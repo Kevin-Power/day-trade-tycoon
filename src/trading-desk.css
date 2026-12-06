@@ -3591,8 +3591,9 @@ html:has(.trading-desk) #app {
    block elsewhere, laid out as before). On a 320×640 phone only 13px of the button showed over the tabs, and a class
    day or the 真波 line hid all of it with the consent line. Phones and 大字: the block is a bar resting on the tabs
    while the plan's first screen runs under them; once the page reaches it, it scrolls on with the plan (觸價單 and
-   看／改 follow it as before). Pressing it records the guest's consent, so the line stays in the bar, smaller. Only
-   while the plan's details are folded (data-pinned): 自己寫 puts it after the fields, and it must never lie on them. */
+   看／改 follow it as before). Pressing it records the guest's consent, so the line stays in the bar. It pins
+   whenever a template is chosen (data-pinned), 看／改 open or not: it sits before 看／改, so pinned it can only lie
+   on the templates above it. 自己寫 puts it after the fields, unpinned, so it never lies on them. */
 /* A scrolling box would hold the bar inside it; on phones and in 大字 the page scrolls, not the plan. */
 .trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan {
   overflow: visible;
@@ -3603,9 +3604,9 @@ html:has(.trading-desk) #app {
   z-index: 2;
   display: grid;
   gap: 6px;
-  /* Edge to edge in the plan card (its padding is 12px, 16px from 640px wide). */
-  margin-inline: -12px;
-  padding: 8px 12px;
+  /* Edge to edge in the plan card: its padding is p-3, sm:p-4 (0.75rem, 1rem from 640px wide), which 大字 scales. */
+  margin-inline: -0.75rem;
+  padding: 8px 0.75rem;
   background: var(--td-panel);
   border-top: var(--td-hairline) solid var(--td-line-strong);
 }
@@ -3614,16 +3615,17 @@ html:has(.trading-desk) #app {
 }
 @media (min-width: 640px) {
   .trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"] {
-    margin-inline: -16px;
-    padding-inline: 16px;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
   }
 }
-/* Even lines, so the last is never 「利。」 alone (320px wide). */
+/* Even lines, so the last is never one or two characters alone (320px wide). */
 .trading-desk:is([data-layout="phone"], [data-layout="senior"]) .td-plan-start[data-pinned="true"] .td-guest-terms {
   text-wrap: balance;
 }
+/* It records the guest's consent: 14px on phones (16px elsewhere), a little tighter than the page's text. */
 .trading-desk[data-layout="phone"] .td-plan-start[data-pinned="true"] .td-guest-terms {
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.45;
 }
 .trading-desk[data-layout="senior"] .td-plan-start[data-pinned="true"] .td-guest-terms {
