@@ -9,12 +9,14 @@ import {
   clearPendingLink,
   clearsPendingLink,
   importOutcome,
+  joinTarget,
   readNotice,
   readPendingLink,
   saveNotice,
   strippedSearch,
   type StorageLike,
 } from "./truewave-intake.ts";
+import { parseTruewaveLink } from "./truewave.ts";
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -56,6 +58,27 @@ test("pending link survives a storage that throws", () => {
   assert.deepEqual(readPendingLink(null, 5), link);
   clearPendingLink(throwing);
   assert.equal(readPendingLink(throwing, 5), null);
+});
+
+test("a class link leads to the lobby with only a 真波 link's from and watch (2026-12-06)", () => {
+  assert.equal(joinTarget("?from=truewave&watch=2330"), "/?from=truewave&watch=2330");
+  assert.equal(joinTarget("?from=truewave&watch=2330,3037,00878&openExternalBrowser=1"), "/?from=truewave&watch=2330,3037,00878");
+  assert.equal(joinTarget("?openExternalBrowser=1&watch=2330,3037&lesson=x&from=truewave"), "/?from=truewave&watch=2330,3037");
+  assert.equal(joinTarget("from=truewave&watch=2330"), "/?from=truewave&watch=2330", "with or without the leading ?");
+  // Without from=truewave (exactly) there is nothing to carry: plain /, as before.
+  for (const search of ["", "?", "?openExternalBrowser=1", "?watch=2330", "?from=Truewave&watch=2330", "?from=other&watch=2330", "?from=truewave", "?from=x&from=truewave&watch=2330"])
+    assert.equal(joinTarget(search), "/", search);
+  // watch as given: an encoded comma reads the same; nothing in it can add a parameter of its own.
+  assert.equal(joinTarget("?from=truewave&watch=2330%2C3037"), "/?from=truewave&watch=2330,3037");
+  assert.equal(joinTarget("?from=truewave&watch=2330%26openExternalBrowser%3D1"), "/?from=truewave&watch=2330%26openExternalBrowser%3D1");
+  assert.equal(joinTarget("?from=truewave&watch="), "/?from=truewave&watch=", "an empty list is the 真波 link's own to give");
+  // The lobby reads exactly the link the member tapped, and strips it to nothing.
+  for (const search of ["?from=truewave&watch=2330,3037,00878", "?from=truewave&watch=2330,%202317 ,zz,2330&x=1", "?from=truewave&watch=", "?watch=2330&from=truewave&watch=3037"]) {
+    const target = new URL(joinTarget(search), "https://rich.yilutek.com");
+    assert.equal(target.pathname, "/");
+    assert.deepEqual(parseTruewaveLink(target.search), parseTruewaveLink(search), search);
+    assert.equal(strippedSearch(target.search), "", search);
+  }
 });
 
 test("no capture without from=truewave", () => {

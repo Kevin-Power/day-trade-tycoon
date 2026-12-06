@@ -3,6 +3,11 @@
 // 進入教室 stays off until the box is ticked, then opens the lobby (開始今天的練習) with the link gone from the address
 // bar. A closed pass says it is closed and offers 改用入場碼進入, which leads to the usual code entry. The plain
 // entry screen (no link) still asks for the code. Passes are created with scripts/hosting/class-pass.mjs.
+// 真波股研's one-tap entry (2026-12-06, docs/truewave-watchlist-2026-12-06.md): 真波's button on a class link,
+// /join/<pass>?from=truewave&watch=2330,3037,00878&openExternalBrowser=1, opens the classroom without the code and
+// brings the list to the lobby (「已收到真波清單 3 檔…」, the import notice after 開始今天的練習) with no from, watch or
+// openExternalBrowser left in the address bar; on a closed (or unknown) pass, 用入場碼進入 keeps the list through the
+// code, so the import still happens. The 真波 walks need the fixture market data (2330 and 3037, no 00878).
 // Usage: node scripts/qa/desk-class-pass.mjs <label> <proxyPort>
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +18,7 @@ const [label = "class-pass", proxyPort = "18811"] = process.argv.slice(2);
 const state = JSON.parse(
   readFileSync(fileURLToPath(new URL(`../../artifacts/trading-desk-qa/server-${proxyPort}.json`, import.meta.url)), "utf8"),
 );
-if (!state.appBase || !state.runtime) throw new Error("Restart desk-server.mjs: its state file has no appBase/runtime");
+if (!state.appBase || !state.runtime || !state.gateCode) throw new Error("Restart desk-server.mjs: its state file has no appBase/runtime/gateCode");
 const out = fileURLToPath(new URL(`../../artifacts/trading-desk-qa/${label}/`, import.meta.url));
 mkdirSync(out, { recursive: true });
 const failures = [];
@@ -23,6 +28,13 @@ const stamp = Date.now();
 const open = createClassPass(state.runtime, { id: `qa-open-${stamp}`, label: "QA 課程", until: new Date(stamp + 3_600_000).toISOString() });
 const closed = createClassPass(state.runtime, { id: `qa-closed-${stamp}`, label: "QA 課程", until: new Date(stamp + 3_600_000).toISOString() });
 closeClassPass(state.runtime, `qa-closed-${stamp}`);
+const truewave = createClassPass(state.runtime, { id: `qa-truewave-${stamp}`, label: "真波股研會員", until: new Date(stamp + 3_600_000).toISOString() });
+const truewaveClosed = createClassPass(state.runtime, { id: `qa-truewave-closed-${stamp}`, label: "真波股研會員", until: new Date(stamp + 3_600_000).toISOString() });
+closeClassPass(state.runtime, `qa-truewave-closed-${stamp}`);
+const TRUEWAVE_QUERY = "?from=truewave&watch=2330,3037,00878&openExternalBrowser=1";
+/** What the lobby says before the import: every code of the link counts (00878 is found missing only at the import). */
+const TRUEWAVE_PENDING = "已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號";
+const TRUEWAVE_NOTICE = /^已收到真波觀察清單 2 檔（略過 1 檔：本站沒有行情）。預計 .+開局就會預設用這份清單。$/;
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 const rows = [];
@@ -84,14 +96,119 @@ for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320",
     await wrong.getByRole("heading", { name: "這個課程連結不正確" }).waitFor({ timeout: 20000 })
       .catch(() => fail(`${viewport.name}: an unknown link does not say 這個課程連結不正確`));
     await wrong.screenshot({ path: `${out}${viewport.name}-invalid.png`, fullPage: true });
+    const plainHref = await wrong.getByRole("link", { name: "用入場碼進入" }).getAttribute("href");
+    if (plainHref !== "/") fail(`${viewport.name}: an unknown link without a 真波 list sends 用入場碼進入 to ${plainHref}`);
+    // The same screen from 真波's button keeps the list for after the code.
+    await wrong.goto(`${state.appBase}/join/${"x".repeat(24)}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await wrong.getByRole("heading", { name: "這個課程連結不正確" }).waitFor({ timeout: 20000 });
+    const listHref = await wrong.getByRole("link", { name: "用入場碼進入" }).getAttribute("href");
+    if (listHref !== "/?from=truewave&watch=2330,3037,00878") fail(`${viewport.name}: an unknown 真波 link sends 用入場碼進入 to ${listHref}`);
     await third.close();
     rows.push({ viewport: viewport.name, overflowX: report.overflowX, under44: report.short.length });
   } catch (error) {
     fail(`${viewport.name}: ${error.message.split("\n")[0]}`);
   }
 }
+/** The address bar is `/` with no from, watch, openExternalBrowser or pass left in it. */
+function cleanAddress(page, where) {
+  const url = new URL(page.url());
+  if (url.pathname !== "/") fail(`${where}: after the link the address is ${url.pathname}`);
+  for (const name of ["from", "watch", "openExternalBrowser"])
+    if (url.searchParams.has(name)) fail(`${where}: the address bar still has ${name} (${url.search})`);
+  if (page.url().includes(truewave.token) || page.url().includes(truewaveClosed.token)) fail(`${where}: the pass is still in the address bar`);
+  return { path: url.pathname, search: url.search };
+}
+
+/**
+ * The lobby after a 真波 link: the address bar is `/` with nothing of the link left, and the list waits to be saved.
+ * Then 開始今天的練習 (a guest) imports it, and the lobby's notice says what was saved.
+ */
+async function truewaveLobby(page, where) {
+  await page.getByRole("link", { name: "開始今天的練習" }).waitFor({ timeout: 20000 });
+  const pending = page.getByText(TRUEWAVE_PENDING, { exact: true });
+  await pending.waitFor({ timeout: 8000 }).catch(() => fail(`${where}: the lobby does not say 「${TRUEWAVE_PENDING}」`));
+  const address = cleanAddress(page, where);
+  const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem("truewave-pending") ?? "null")?.codes ?? null);
+  if (JSON.stringify(stored) !== JSON.stringify(["2330", "3037", "00878"])) fail(`${where}: the pending list is ${JSON.stringify(stored)}`);
+  await page.screenshot({ path: `${out}${where}-lobby.png` });
+
+  await page.getByRole("link", { name: "開始今天的練習" }).click();
+  await page.locator(".td-picker").first().waitFor({ timeout: 20000 });
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline && !(await page.evaluate(() => sessionStorage.getItem("truewave-notice")))) await page.waitForTimeout(200);
+  await page.goto(state.appBase + "/", { waitUntil: "domcontentloaded" });
+  const notice = page.getByRole("complementary", { name: "真波清單提示" });
+  await notice.waitFor({ timeout: 10000 }).catch(() => undefined);
+  const noticeText = ((await notice.locator("a").first().textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
+  if (!TRUEWAVE_NOTICE.test(noticeText)) fail(`${where}: after 開始今天的練習 the lobby notice is 「${noticeText}」`);
+  if (await page.getByText(TRUEWAVE_PENDING).count()) fail(`${where}: the 「not saved yet」 line stays after the import`);
+  await page.screenshot({ path: `${out}${where}-imported.png` });
+  return { ...address, pending: stored?.length ?? 0, notice: noticeText.slice(0, 24) };
+}
+
+// 4. 真波's button on an open class link: no code, one tap on 進入教室, the list in the lobby.
+const truewaveRows = [];
+{
+  const where = "truewave-open";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${state.appBase}/join/${truewave.token}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "進入交易教室" }).waitFor({ timeout: 20000 });
+    if (await page.getByLabel("教室入場碼", { exact: true }).count()) fail(`${where}: the 真波 class link asks for the code`);
+    if (!(await page.getByText("真波股研會員").first().isVisible().catch(() => false))) fail(`${where}: the link does not show its label`);
+    await page.screenshot({ path: `${out}${where}-join.png`, fullPage: true });
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "進入教室" }).click();
+    truewaveRows.push({ case: where, ...(await truewaveLobby(page, where)) });
+
+    // The button tapped again, the classroom already open and the guest signed in: the class link and the lobby mount
+    // together, and the list is imported at once.
+    const again = `${where}-again`;
+    await page.goto(`${state.appBase}/join/${truewave.token}?from=truewave&watch=3037&openExternalBrowser=1`, { waitUntil: "domcontentloaded" });
+    const notice = page.getByRole("complementary", { name: "真波清單提示" }).locator("a").first();
+    await notice.filter({ hasText: /^已收到真波觀察清單 1 檔。/ }).waitFor({ timeout: 15000 })
+      .catch(async () => fail(`${again}: the lobby notice is 「${((await notice.textContent({ timeout: 1000 }).catch(() => "")) ?? "").trim()}」`));
+    const address = cleanAddress(page, again);
+    await page.screenshot({ path: `${out}${again}.png` });
+    truewaveRows.push({ case: again, ...address, pending: 0, notice: ((await notice.textContent({ timeout: 1000 }).catch(() => "")) ?? "").trim().slice(0, 24) });
+  } catch (error) {
+    fail(`${where}: ${error.message.split("\n")[0]}`);
+  }
+  await context.close();
+}
+
+// 5. The same button once the pass is closed: the closed screen, then 用入場碼進入 keeps the list through the code.
+{
+  const where = "truewave-closed";
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.goto(`${state.appBase}/join/${truewaveClosed.token}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "這個課程連結已經關閉" }).waitFor({ timeout: 20000 });
+    const useCode = page.getByRole("link", { name: "用入場碼進入" });
+    const href = await useCode.getAttribute("href");
+    if (href !== "/?from=truewave&watch=2330,3037,00878") fail(`${where}: 用入場碼進入 goes to ${href}`);
+    await page.screenshot({ path: `${out}${where}-closed.png`, fullPage: true });
+    await useCode.click();
+    const code = page.getByLabel("教室入場碼", { exact: true });
+    await code.waitFor({ timeout: 10000 });
+    const atCode = new URL(page.url());
+    if (atCode.searchParams.get("from") !== "truewave" || !atCode.searchParams.get("watch")) fail(`${where}: the code entry lost the list (${atCode.search})`);
+    if (atCode.searchParams.has("openExternalBrowser")) fail(`${where}: the code entry still has openExternalBrowser`);
+    await code.fill(state.gateCode);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "進入教室" }).click();
+    truewaveRows.push({ case: where, ...(await truewaveLobby(page, where)) });
+  } catch (error) {
+    fail(`${where}: ${error.message.split("\n")[0]}`);
+  }
+  await context.close();
+}
+
 await browser.close();
-writeFileSync(`${out}class-pass.json`, JSON.stringify({ rows, failures }, null, 2));
+writeFileSync(`${out}class-pass.json`, JSON.stringify({ rows, truewaveRows, failures }, null, 2));
+console.table(truewaveRows);
 console.table(rows);
 if (failures.length) {
   console.log("FAILURES:\n" + failures.join("\n"));

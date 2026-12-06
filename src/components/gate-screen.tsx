@@ -13,6 +13,7 @@ import {
   classPassClosedLine,
   type ClassPassStatus,
 } from "@/lib/gate/class-pass-copy";
+import { joinTarget } from "@/lib/truewave-intake";
 
 type Props = {
   onOpen: () => void;
@@ -118,7 +119,7 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
             {classPass ? (
               <>
                 {" "}
-                <a href="/" className="font-medium underline">
+                <a href={codeEntryHref()} className="font-medium underline">
                   改用入場碼進入
                 </a>
               </>
@@ -178,6 +179,14 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
 }
 
 /**
+ * The code entry from a class link: `/`, with a 真波股研 link's from and watch kept (joinTarget, 2026-12-06), so a
+ * member whose link is closed still has the list imported once the code opens the classroom.
+ */
+function codeEntryHref(): string {
+  return typeof window === "undefined" ? "/" : joinTarget(window.location.search);
+}
+
+/**
  * A class link that is closed (a QR from an earlier week) or not a class link: said at once, with one way on, the
  * entry code (2026-11-29). No agreement box and no submit: there is nothing to enter with.
  */
@@ -191,7 +200,7 @@ function ClassPassClosed({ status }: { status: Exclude<ClassPassStatus, { status
         <p className="mt-3 text-base leading-7 text-fg">{classPassClosedLine(status.label, status.closedAt)}</p>
       ) : null}
       <p className="mt-2 text-base leading-7 text-muted">{CLASS_PASS_NEXT}</p>
-      <a href="/" className="academy-button-primary mt-6 !min-h-12 w-full !text-base">
+      <a href={codeEntryHref()} className="academy-button-primary mt-6 !min-h-12 w-full !text-base">
         {CLASS_PASS_USE_CODE}
         <ArrowRight aria-hidden="true" />
       </a>
