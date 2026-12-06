@@ -88,3 +88,13 @@
 | 訪客 | 750×342 大字 | 285 | 650–713（看不到） | 293–356（0px，矮螢幕） | 264–287（露 21／22px） |
 
 驗收（修正一輪）：`npm test` 1,506 項，1,502 通過、4 跳過、0 失敗；`npm run typecheck`、`npx eslint src --quiet` 0 錯誤；`npm run build` 通過（建置前確認沒有別的 build）。`desk-start-visible`（96 組＋平板／電腦，對照正式版）全部通過；`desk-guest`、`desk-truewave`（白天）、`desk-layout --strict` 通過；`desk-phone` 還是同樣 7 項「第一張卡片的江波圖沒畫出來」，跟改前逐字相同。截圖在 `artifacts/trading-desk-qa/start-visible-r2/`（正式版 `start-visible-live-r2/`），紀錄在 `artifacts/start-visible/logs/*-r2.log`。
+
+## 上線（2026-12-06 08:56 台北）
+
+- 發行版 `20261206T005539505Z`（357 個檔案），主線 `f5b137b`（合併 `claude/start-visible`）。
+- 08:56:16 停站，08:56:37 開站，停了 21 秒。備份 `backups/2026-12-06T00-56-19-743Z`（1,104 個檔案，核對過）。
+- 合併後 `npm test` 1,506 項，1,502 通過、4 略過、0 失敗；typecheck、eslint、build 都過；候選版整合測試 4/4。
+- verify-release 第一次在開站後立刻跑，通道剛接上，有一個檔案回 502；20 秒後重跑通過（54 個前端檔案一致、設定只改 appEntry、secrets 沒動、舊版保留）。
+- post-checks 通過；正式站樣式檔有 `td-plan-start` 且是 sticky；真波頁、三關價的文字照舊都在。
+- 回復：`host.ps1 stop`，`hosting.json` 的 appEntry 指回 `20261205T231216157Z`（真波＋三關價那版），再 `host.ps1 start`。
+- 沒有測：真的 iPhone Safari／LINE 內建瀏覽器（Smart App Control 擋 WebKit）。
