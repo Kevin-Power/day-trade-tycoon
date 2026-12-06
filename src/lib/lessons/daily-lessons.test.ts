@@ -691,6 +691,16 @@ test("truewaveChoice keeps the first 80 by code and counts the practisable ones 
   assert.equal(choice.over, 2, "2381 and 2382: practisable, through the strict check, past the cap");
 }));
 
+test("truewaveChoice past 80 keeps the highest previous-day turnover, in code order", () => fixture(async (dir) => {
+  const codes = Array.from({ length: 82 }, (_, index) => String(2301 + index));
+  // The previous day: 2310 and 2350 traded least; every other code more (higher codes more), so the two highest codes are not the ones left out.
+  await writeDay(dir, "2026-10-27", codes.map((code, index): Stock => ({ code, tradeValue: code === "2310" ? 10 : code === "2350" ? 20 : 1_000 + index })));
+  await writeDay(dir, "2026-10-28", codes.map((code): Stock => ({ code })));
+  const choice = await truewaveChoice(dir, "2026-10-28", [...codes].reverse());
+  assert.deepEqual(choice.codes, codes.filter((code) => code !== "2310" && code !== "2350"));
+  assert.equal(choice.over, 2);
+}));
+
 test("newestDayStocks lists the newest open day's listed stocks", () => fixture(async (dir) => {
   assert.deepEqual(await newestDayStocks(dir), new Map(), "no open day");
   assert.deepEqual(await newestDayStocks(""), new Map());

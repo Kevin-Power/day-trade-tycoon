@@ -698,7 +698,7 @@ export async function lessonPicker(
 
 /**
  * The stocks of a learner's 真波 list a run can start on, on an open lesson day: 4-digit 上市 codes the picker offers,
- * through the strict check (like the 當沖 list's), by code and at most MAX_RUN_CODES; with the 主角股 worked out
+ * through the strict check (like the 當沖 list's), by code and at most MAX_RUN_CODES (the ones with the most turnover on the previous trading day); with the 主角股 worked out
  * among them as for the day's default, within FOCUS_WAIT_MS. `over`: how many more passed both but are past the cap
  * (ruling R9: the picker says so instead of counting them as having no data, so every candidate is checked). Nothing
  * (and no focus) on a day that is not open. `codes` are the list's codes due on `date`.
@@ -717,7 +717,12 @@ export async function truewaveChoice(
     .sort(compareCodes);
   const checked = await mapLimited(candidates, READ_CONCURRENCY, (code) => passesStrictCheck(dir, ref, core, code));
   const passed = candidates.filter((_, index) => checked[index]);
-  const picked = passed.slice(0, MAX_RUN_CODES);
+  // Past the cap, keep the codes with the most turnover on the previous trading day (known before 09:00); none last, ties by code.
+  const picked = passed
+    .slice()
+    .sort((a, b) => (details.previousValue.get(b) ?? -1) - (details.previousValue.get(a) ?? -1) || compareCodes(a, b))
+    .slice(0, MAX_RUN_CODES)
+    .sort(compareCodes);
   if (!picked.length) return { codes: [], focus: null, over: 0 };
   const focus = await within(recommendedFocus(dir, ref, core, base, picked), FOCUS_WAIT_MS, null);
   return { codes: picked, focus: focus !== null && picked.includes(focus) ? focus : null, over: passed.length - picked.length };
