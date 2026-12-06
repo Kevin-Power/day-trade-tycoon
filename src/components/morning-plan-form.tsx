@@ -166,13 +166,18 @@ export function PlanForm({
     </fieldset>
   );
   // 自動出場 sits right under the start button, so the button stays on a phone's first screen.
+  // 2026-12-06: the guest's consent line and the button are one block. On phones and in 大字 it stays just above the
+  // bottom tabs while the plan's first screen runs under them (trading-desk.css, .td-plan-start), but only above the
+  // folded 看／改: with 自己寫 it comes after the fields and must never lie on them.
   const startBlock = (
     <>
-      {guest && <p className="td-guest-terms text-base leading-relaxed">{GUEST_TERMS_TEXT}</p>}
-      <button type="submit" disabled={busy || !focusCode} className={cn(PRIMARY, "w-full")}>
-        {busy ? "正在保存…" : choice === "custom" ? "保存計畫，進入 09:00 練習" : "用這個計畫開始"}
-        <ArrowRight className="shrink-0" aria-hidden />
-      </button>
+      <div className="td-plan-start" data-pinned={choice !== "custom"}>
+        {guest && <p className="td-guest-terms text-base leading-relaxed">{GUEST_TERMS_TEXT}</p>}
+        <button type="submit" disabled={busy || !focusCode} className={cn(PRIMARY, "w-full")}>
+          {busy ? "正在保存…" : choice === "custom" ? "保存計畫，進入 09:00 練習" : "用這個計畫開始"}
+          <ArrowRight className="shrink-0" aria-hidden />
+        </button>
+      </div>
       {exitChoice}
     </>
   );
