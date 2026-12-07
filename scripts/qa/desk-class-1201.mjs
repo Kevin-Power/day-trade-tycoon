@@ -188,6 +188,14 @@ for (const [width, height] of [[844, 390], [932, 430], [667, 375]]) {
   const texts = await page.evaluate(() => document.body.innerText);
   if (!/過前高 \d+\/\d+ 檔/.test(texts)) fail("/teacher: the day list has no 「過前高 N/20 檔」");
   note(`/teacher card present: ${Boolean(await card.count())}`);
+  // 2026-12-07: the 早盤練習 · 本課總結 card runs its class query (a broken one only showed here, as 「暫時無法讀取」).
+  const summary = page.locator("section.morning-class-card");
+  await summary.getByRole("heading", { name: "早盤練習 · 本課總結" }).waitFor({ timeout: 10000 }).catch(() => fail("/teacher: no 本課總結 card"));
+  await summary.getByText("正在整理早盤練習…").waitFor({ state: "detached", timeout: 15000 }).catch(() => undefined);
+  const summaryText = ((await summary.textContent().catch(() => "")) ?? "").replace(/\s+/g, " ");
+  if (summaryText.includes("暫時無法讀取")) fail("/teacher: 本課總結 says 早盤練習的紀錄暫時無法讀取");
+  else if (!summaryText.includes("只計算已完成、沒有放棄的局")) fail(`/teacher: 本課總結 did not load its lessons (「${summaryText.slice(0, 80)}」)`);
+  note(`/teacher 本課總結: ${summaryText.includes("班上還沒有完成的早盤練習") ? "loaded, no completed rounds yet" : "loaded with lessons"}`);
   await context.close();
 }
 

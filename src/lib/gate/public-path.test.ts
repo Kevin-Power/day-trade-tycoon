@@ -25,8 +25,9 @@ describe("gate public paths", () => {
 });
 
 describe("search engines (2026-12-07)", () => {
-  it("are told not to index class and partner links, and only those", () => {
-    for (const path of ["/join", "/join/", "/join/AbCdEfGhIjKlMnOpQrStUvWx", "/join/x/y"]) assert.equal(isNoIndexPath(path), true, path);
-    for (const path of ["/", "/try", "/joinus", "/coach", "/coach/join/x", undefined]) assert.equal(isNoIndexPath(path), false, String(path));
+  it("are told not to index class, partner and teacher links, and only those", () => {
+    for (const path of ["/join", "/join/", "/join/AbCdEfGhIjKlMnOpQrStUvWx", "/join/x/y", "/coach/AbCdEfGhIjKlMnOpQrStUvWx", "/coach/x/y"])
+      assert.equal(isNoIndexPath(path), true, path);
+    for (const path of ["/", "/try", "/joinus", "/coach", "/coaching", "/morning", undefined]) assert.equal(isNoIndexPath(path), false, String(path));
   });
 });

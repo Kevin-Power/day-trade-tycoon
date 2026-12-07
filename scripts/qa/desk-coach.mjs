@@ -33,6 +33,14 @@ for (const path of ["live", "history", "session"]) {
   if (response.status < 400) fail(`/api/coach/${path} answers ${response.status} without the link`);
 }
 
+// 2026-12-07: teacher links (/coach/<token>) stay out of search engines; /coach itself is as before. The closed link's
+// page is fetched, so the open one is not used up here.
+for (const [path, tagged] of [[`/coach/${closed.token}`, true], ["/coach", false]]) {
+  const response = await fetch(state.appBase + path, { redirect: "manual" });
+  const robots = response.headers.get("x-robots-tag");
+  if (tagged ? robots !== "noindex, nofollow" : robots !== null) fail(`${path.replace(/[A-Za-z0-9_-]{20,}/, "<token>")}: X-Robots-Tag is ${robots}`);
+}
+
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
 for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320", width: 320, height: 640 }]) {
   const context = await browser.newContext({ viewport, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
