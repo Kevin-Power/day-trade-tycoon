@@ -1,16 +1,21 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import type { ClassPassStatus } from "./class-pass-copy.ts";
+import type { ClassPassKind, ClassPassStatus } from "./class-pass-copy.ts";
 
 /**
  * Class passes (2026-11-14, for 石大哥's Tuesday class): a link a teacher hands out as a QR code that opens the
  * classroom without the 入場碼 until a set time, the end of the class day. The runtime keeps only each pass's hash
  * and closing time, in `data/class-passes.json` next to the database (written by scripts/hosting/class-pass.mjs);
- * the app reads it on each check, so a pass is added or closed without a restart.
+ * the app reads it on each check, so a pass is added or closed without a restart. A partner pass (2026-12-07, kind
+ * "partner", 真波股研's members) opens the classroom the same way for up to 120 days; only its words differ.
  */
-export type ClassPass = { id: string; label: string; tokenHash: string; expiresAt: number };
-export type ClassPassCheck = { ok: true; pass: ClassPass } | { ok: false; reason: "invalid" | "expired" };
+export type ClassPass = { id: string; label: string; kind: ClassPassKind; tokenHash: string; expiresAt: number };
+/** A closed partner pass says so (`kind`), so its closed answer is worded for the partner's members. */
+export type ClassPassCheck =
+  | { ok: true; pass: ClassPass }
+  | { ok: false; reason: "invalid" }
+  | { ok: false; reason: "expired"; kind?: "partner" };
 
 /** A pass token: 24 url-safe characters from 18 random bytes; anything else is refused before any lookup. */
 export const CLASS_PASS_TOKEN = /^[A-Za-z0-9_-]{20,64}$/;
@@ -39,7 +44,13 @@ function parsePasses(text: string): ClassPass[] {
       /^[A-Za-z0-9_-]{43}$/.test(item.tokenHash) &&
       Number.isFinite(expiresAt)
     )
-      passes.push({ id: item.id, label: typeof item.label === "string" ? item.label : item.id, tokenHash: item.tokenHash, expiresAt });
+      passes.push({
+        id: item.id,
+        label: typeof item.label === "string" ? item.label : item.id,
+        kind: item.kind === "partner" ? "partner" : "class",
+        tokenHash: item.tokenHash,
+        expiresAt,
+      });
   }
   return passes;
 }
@@ -75,17 +86,22 @@ function findClassPass(token: unknown, now: number, passes: readonly ClassPass[]
 export function checkClassPass(token: unknown, now = Date.now(), passes = readClassPasses()): ClassPassCheck {
   const found = findClassPass(token, now, passes);
   if (!found) return { ok: false, reason: "invalid" };
-  if (!found.open) return { ok: false, reason: "expired" };
+  if (!found.open) return found.pass.kind === "partner" ? { ok: false, reason: "expired", kind: "partner" } : { ok: false, reason: "expired" };
   return { ok: true, pass: found.pass };
 }
 
 /**
  * POST /api/gate?check=pass `{ pass, check: true }` (2026-11-29): what the class link's screen shows before its form, without
  * entering. The pass's label and closing time go only to a request holding its token; never the token or its hash.
+ * A partner pass adds `kind: "partner"` (and, while open, when it closes); a class pass's answer is as before.
  */
 export function classPassCheckReply(token: unknown, now = Date.now(), passes = readClassPasses()): ClassPassStatus {
   const found = findClassPass(token, now, passes);
   if (!found) return { status: "invalid" };
-  if (found.open) return { status: "open", label: found.pass.label };
-  return { status: "expired", label: found.pass.label, closedAt: new Date(found.pass.expiresAt).toISOString() };
+  const { label, kind, expiresAt } = found.pass;
+  const closes = new Date(expiresAt).toISOString();
+  if (kind === "partner")
+    return found.open ? { status: "open", label, kind, closesAt: closes } : { status: "expired", label, closedAt: closes, kind };
+  if (found.open) return { status: "open", label };
+  return { status: "expired", label, closedAt: closes };
 }

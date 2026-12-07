@@ -47,6 +47,24 @@ export function strippedSearch(search: string): string {
   return rest ? `?${rest}` : "";
 }
 
+/** 真波 sends at most 50 codes (about 350 characters); anything much longer is not its link. */
+export const WATCH_MAX = 1_000;
+
+/**
+ * Where a class link (/join/<pass>) leads, to the lobby once the pass has opened the classroom or to the code entry
+ * from a closed or unknown link (2026-12-06, 真波股研's one-tap entry): `/`, keeping only a 真波股研 link's two
+ * parameters (`from` exactly `truewave`, `watch` as given) so TruewaveIntake takes the codes there. Everything else,
+ * `openExternalBrowser` (LINE) included, is dropped; without both parameters, or with a `watch` longer than any real
+ * list (WATCH_MAX characters), it is plain `/`. The target always starts with `/?`, so it never leaves the site.
+ */
+export function joinTarget(search: string): string {
+  const params = new URLSearchParams(search);
+  const watch = params.get("watch");
+  if (params.get("from") !== "truewave" || watch === null || watch.length > WATCH_MAX) return "/";
+  // Commas stay readable; anything that could start another parameter (& = # and so on) stays encoded.
+  return `/?from=truewave&watch=${encodeURIComponent(watch).replace(/%2C/gi, ",")}`;
+}
+
 export function capturePendingLink(search: string, storage: StorageLike | null, now: number): PendingLink | null {
   const parsed = parseTruewaveLink(search);
   if (!parsed) return null;

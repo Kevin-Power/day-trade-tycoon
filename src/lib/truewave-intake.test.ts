@@ -5,16 +5,19 @@ import {
   NOTICE_EVENT,
   PENDING_TTL_MS,
   TRUEWAVE_CHANGED_EVENT,
+  WATCH_MAX,
   capturePendingLink,
   clearPendingLink,
   clearsPendingLink,
   importOutcome,
+  joinTarget,
   readNotice,
   readPendingLink,
   saveNotice,
   strippedSearch,
   type StorageLike,
 } from "./truewave-intake.ts";
+import { parseTruewaveLink } from "./truewave.ts";
 
 function memoryStorage(): StorageLike & { data: Map<string, string> } {
   const data = new Map<string, string>();
@@ -56,6 +59,63 @@ test("pending link survives a storage that throws", () => {
   assert.deepEqual(readPendingLink(null, 5), link);
   clearPendingLink(throwing);
   assert.equal(readPendingLink(throwing, 5), null);
+});
+
+test("a class link leads to the lobby with only a 真波 link's from and watch (2026-12-06)", () => {
+  assert.equal(joinTarget("?from=truewave&watch=2330"), "/?from=truewave&watch=2330");
+  assert.equal(joinTarget("?from=truewave&watch=2330,3037,00878&openExternalBrowser=1"), "/?from=truewave&watch=2330,3037,00878");
+  assert.equal(joinTarget("?openExternalBrowser=1&watch=2330,3037&lesson=x&from=truewave"), "/?from=truewave&watch=2330,3037");
+  assert.equal(joinTarget("from=truewave&watch=2330"), "/?from=truewave&watch=2330", "with or without the leading ?");
+  // Without from=truewave (exactly) there is nothing to carry: plain /, as before.
+  for (const search of ["", "?", "?openExternalBrowser=1", "?watch=2330", "?from=Truewave&watch=2330", "?from=other&watch=2330", "?from=truewave", "?from=x&from=truewave&watch=2330"])
+    assert.equal(joinTarget(search), "/", search);
+  // watch as given: an encoded comma reads the same; nothing in it can add a parameter of its own.
+  assert.equal(joinTarget("?from=truewave&watch=2330%2C3037"), "/?from=truewave&watch=2330,3037");
+  assert.equal(joinTarget("?from=truewave&watch=2330%26openExternalBrowser%3D1"), "/?from=truewave&watch=2330%26openExternalBrowser%3D1");
+  assert.equal(joinTarget("?from=truewave&watch="), "/?from=truewave&watch=", "an empty list is the 真波 link's own to give");
+  // The lobby reads exactly the link the member tapped, and strips it to nothing.
+  for (const search of ["?from=truewave&watch=2330,3037,00878", "?from=truewave&watch=2330,%202317 ,zz,2330&x=1", "?from=truewave&watch=", "?watch=2330&from=truewave&watch=3037"]) {
+    const target = new URL(joinTarget(search), "https://rich.yilutek.com");
+    assert.equal(target.pathname, "/");
+    assert.deepEqual(parseTruewaveLink(target.search), parseTruewaveLink(search), search);
+    assert.equal(strippedSearch(target.search), "", search);
+  }
+});
+
+test("a class link's target never leaves the site, whatever watch holds; a huge watch is dropped (2026-12-07)", () => {
+  const base = "https://rich.yilutek.com";
+  const hostile = [
+    "//evil.com",
+    "%2F%2Fevil.com",
+    "/%2F/evil.com",
+    "javascript:alert(1)",
+    "javascript%3Aalert(1)",
+    "2330%0D%0ASet-Cookie:%20x=1",
+    "2330\r\nLocation: https://evil.com",
+    "2330%23frag",
+    "https://evil.com/?a=b&c=d",
+  ];
+  for (const watch of hostile) {
+    const target = joinTarget(`?from=truewave&watch=${watch}`);
+    assert.ok(target.startsWith("/?from=truewave&watch="), `${watch} → ${target}`);
+    assert.ok(!/[\r\n#&]/.test(target.slice("/?from=truewave&watch=".length)), `${watch}: nothing in watch starts a line, a fragment or a parameter`);
+    const url = new URL(target, base);
+    assert.equal(url.origin, base, watch);
+    assert.equal(url.pathname, "/", watch);
+    assert.deepEqual([...url.searchParams.keys()], ["from", "watch"], watch);
+    assert.equal(url.searchParams.get("watch"), new URLSearchParams(`watch=${watch}`).get("watch"), `${watch}: watch arrives as given`);
+  }
+  // A repeated from: the first one counts, as parseTruewaveLink reads it.
+  assert.equal(joinTarget("?from=truewave&from=evil&watch=2330"), "/?from=truewave&watch=2330");
+  assert.equal(joinTarget("?from=evil&from=truewave&watch=2330"), "/");
+  assert.equal(joinTarget("?from=truewave%0D%0A&watch=2330"), "/");
+  // Longer than any real list (50 codes are about 350 characters): plain /.
+  assert.equal(WATCH_MAX, 1_000);
+  const fifty = Array.from({ length: 50 }, (_, index) => String(1101 + index)).join(",");
+  assert.equal(joinTarget(`?from=truewave&watch=${fifty}`), `/?from=truewave&watch=${fifty}`);
+  assert.equal(joinTarget(`?from=truewave&watch=${"2330,".repeat(200)}`), `/?from=truewave&watch=${"2330,".repeat(200)}`);
+  assert.equal(joinTarget(`?from=truewave&watch=${"2330,".repeat(200)}1`), "/");
+  assert.equal(joinTarget(`?from=truewave&watch=${"x".repeat(100_000)}`), "/");
 });
 
 test("no capture without from=truewave", () => {

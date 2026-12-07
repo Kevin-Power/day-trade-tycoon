@@ -104,14 +104,19 @@ const ENTRY = {
   'code-refused': '入場碼錯誤',
   'pass-closed': '課程連結已關閉',
   'pass-invalid': '課程連結無效',
+  // A partner's link (2026-12-07; today only 真波股研 has one): its own lines, never counted with the teacher's class links.
+  'partner-pass': '真波專用連結進入',
+  'partner-closed': '真波專用連結已關閉',
 };
+/** Entries that opened the classroom. */
+const ENTERED = new Set(['code', 'class-pass', 'partner-pass']);
 
 export function visitReport(runtime, { from, to } = {}) {
   const data = join(resolve(runtime), 'data');
   const visits = readLines(join(data, 'visits'), from, to);
   const errors = readLines(join(data, 'client-errors'), from, to);
   const perf = readLines(join(data, 'client-perf'), from, to);
-  const entered = visits.filter((visit) => visit.entry === 'code' || visit.entry === 'class-pass');
+  const entered = visits.filter((visit) => ENTERED.has(visit.entry));
   return {
     range: { from: from ?? visits[0]?.day ?? null, to: to ?? visits.at(-1)?.day ?? null },
     entries: visits.length,
@@ -152,7 +157,7 @@ function print(report) {
   console.log(`進站紀錄 ${report.range.from ?? '—'} ～ ${report.range.to ?? '—'}：${report.entries} 筆（進入 ${report.entered}）`);
   block('每天', report.byDay);
   block('怎麼進來', report.byEntry);
-  block('課程連結', report.byPass);
+  block('課程連結／專用連結', report.byPass);
   block('裝置', report.device);
   block('系統', report.system);
   block('瀏覽器', report.browser);

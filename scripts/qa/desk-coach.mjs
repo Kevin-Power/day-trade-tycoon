@@ -3,11 +3,14 @@
 // (今晚上課, 全班成績, 學生復盤, 歷次上課, 上課工具) with numbers, nothing off the screen and no e-mail addresses. A
 // closed link says so; without the link (or a teacher/owner account) the coach API refuses. Links come from
 // scripts/hosting/teacher-pass.mjs.
+// 2026-12-07: a 真波 member practising through the partner link (class-pass.mjs --kind partner) never shows on the
+// teacher's pages, while a student through a class link is counted (needs the fixture market data).
 // Usage: node scripts/qa/desk-coach.mjs <label> <proxyPort>
 import { chromium } from "playwright";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closeTeacherPass, createTeacherPass } from "../hosting/teacher-pass.mjs";
+import { createClassPass } from "../hosting/class-pass.mjs";
 
 const [label = "coach", proxyPort = "18811"] = process.argv.slice(2);
 const state = JSON.parse(
@@ -28,6 +31,14 @@ closeTeacherPass(state.runtime, `qa-coach-closed-${stamp}`);
 for (const path of ["live", "history", "session"]) {
   const response = await fetch(`${state.appBase}/api/coach/${path}`, { headers: { "sec-fetch-site": "same-origin" } });
   if (response.status < 400) fail(`/api/coach/${path} answers ${response.status} without the link`);
+}
+
+// 2026-12-07: teacher links (/coach/<token>) stay out of search engines; /coach itself is as before. The closed link's
+// page is fetched, so the open one is not used up here.
+for (const [path, tagged] of [[`/coach/${closed.token}`, true], ["/coach", false]]) {
+  const response = await fetch(state.appBase + path, { redirect: "manual" });
+  const robots = response.headers.get("x-robots-tag");
+  if (tagged ? robots !== "noindex, nofollow" : robots !== null) fail(`${path.replace(/[A-Za-z0-9_-]{20,}/, "<token>")}: X-Robots-Tag is ${robots}`);
 }
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
@@ -84,6 +95,77 @@ for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320",
   await second.screenshot({ path: `${out}${viewport.name}-closed.png`, fullPage: true });
   await fresh.close();
 }
+
+// 2026-12-07: a 真波 member practises through the partner link on a class day, a student through the class link; the
+// teacher's pages count the student and never the member (privacy by default). Counted as differences from before, so
+// earlier rounds on the same runtime do not matter. Needs the fixture market data, as desk-truewave does.
+{
+  const where = "truewave-privacy";
+  const passUntil = new Date(stamp + 30 * 86_400_000).toISOString();
+  const partnerPass = createClassPass(state.runtime, { id: `qa-coach-truewave-${stamp}`, kind: "partner", label: "真波股研會員", until: passUntil });
+  const classPass = createClassPass(state.runtime, { id: `qa-coach-class-${stamp}`, label: "QA 課程", until });
+  const desktop = { viewport: { width: 1366, height: 900 } };
+  const teacherContext = await browser.newContext(desktop);
+  const teacher = await teacherContext.newPage();
+  const coachView = async () => {
+    const today = await teacher.evaluate(async () => (await (await fetch("/api/coach/session")).json()).today);
+    const [live, day] = await teacher.evaluate(async (date) => Promise.all([
+      fetch("/api/coach/live").then((response) => response.json()),
+      fetch(`/api/coach/day?date=${date}`).then((response) => response.json()),
+    ]), today);
+    return { people: live.counts?.people, rounds: live.counts?.rounds, dayPeople: day.scores?.people, reviews: day.reflections?.length, day: JSON.stringify(day) };
+  };
+  /** One fresh phone through `link`: the classroom, a guest from 開始今天的練習, one round started from the plan. */
+  const practise = async (link, who) => {
+    const context = await browser.newContext(desktop);
+    const page = await context.newPage();
+    try {
+      await page.goto(link, { waitUntil: "domcontentloaded" });
+      await page.getByRole("heading", { name: "進入交易教室" }).waitFor({ timeout: 20000 });
+      await page.getByRole("checkbox").check();
+      await page.getByRole("button", { name: "進入教室" }).click();
+      await page.getByRole("link", { name: "開始今天的練習" }).click({ timeout: 20000 });
+      await page.locator(".td-picker").first().waitFor({ timeout: 20000 });
+      await page.getByRole("button", { name: "用這個計畫開始" }).click();
+      let run = null;
+      for (let tries = 0; tries < 60 && !run?.id; tries++) {
+        await page.waitForTimeout(250);
+        run = await page.evaluate(async () => (await (await fetch("/api/morning", { cache: "no-store" })).json()).state).catch(() => null);
+      }
+      if (!run?.id) fail(`${where}: the ${who}'s round did not start`);
+      return run;
+    } finally {
+      await context.close();
+    }
+  };
+  try {
+    await teacher.goto(`${state.appBase}/coach/${open.token}`, { waitUntil: "domcontentloaded" });
+    await teacher.getByRole("tablist", { name: "講師平台" }).waitFor({ timeout: 25000 });
+    const before = await coachView();
+    const member = await practise(`${state.appBase}/join/${partnerPass.token}?from=truewave&watch=2330,3037`, "真波 member");
+    if (member && member.via !== "partner") fail(`${where}: the 真波 member's round is not marked (via ${member.via})`);
+    const afterMember = await coachView();
+    const student = await practise(`${state.appBase}/join/${classPass.token}`, "student");
+    if (student && "via" in student) fail(`${where}: the student's round carries a mark (via ${student.via})`);
+    const afterStudent = await coachView();
+    const delta = (after) => ({ people: after.people - before.people, rounds: after.rounds - before.rounds, dayPeople: after.dayPeople - before.dayPeople, reviews: after.reviews - before.reviews });
+    const memberDelta = delta(afterMember);
+    const studentDelta = delta(afterStudent);
+    notes.push(`${where}: before ${JSON.stringify({ ...before, day: undefined })}, after the 真波 member ${JSON.stringify(memberDelta)}, after the student ${JSON.stringify(studentDelta)}`);
+    if (memberDelta.people !== 0 || memberDelta.rounds !== 0 || memberDelta.dayPeople !== 0) fail(`${where}: /coach counts the 真波 member (${JSON.stringify(memberDelta)})`);
+    if (studentDelta.people !== 1 || studentDelta.rounds !== 1 || studentDelta.dayPeople !== 1) fail(`${where}: /coach does not count the student once (${JSON.stringify(studentDelta)})`);
+    // The teacher's screens: 今晚上課 and 全班成績 after both rounds.
+    for (const tab of ["今晚上課", "全班成績"]) {
+      await teacher.getByRole("tab", { name: tab }).click();
+      await teacher.waitForTimeout(1500);
+      await teacher.screenshot({ path: `${out}${where}-${tab}.png`, fullPage: true });
+    }
+  } catch (error) {
+    fail(`${where}: ${error.message.split("\n")[0]}`);
+  }
+  await teacherContext.close();
+}
+
 await browser.close();
 writeFileSync(`${out}coach.json`, JSON.stringify({ failures, notes }, null, 1));
 for (const line of notes) console.log("note:", line);

@@ -5,6 +5,13 @@
 //   node scripts/hosting/class-pass.mjs create --runtime <dir> --id 20261117 --label "11/17 週二課程" --until 2026-11-18T00:00:00+08:00
 //   node scripts/hosting/class-pass.mjs list   --runtime <dir>
 //   node scripts/hosting/class-pass.mjs close  --runtime <dir> --id 20261117
+//
+// A partner pass (2026-12-07, 真波股研's one-tap entry) is the same thing for a partner's members: `--kind partner`
+// allows a closing time up to 120 days ahead (a class pass: 7), is stored with `"kind": "partner"`, and its screens
+// name its label instead of the teacher and the class day. Its link is printed without a query: the partner's button
+// appends its own (`?from=truewave&watch=…`).
+//
+//   node scripts/hosting/class-pass.mjs create --runtime <dir> --id truewave --kind partner --label "真波股研會員" --until 2027-03-01T00:00:00+08:00
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -33,21 +40,33 @@ function writeDoc(file, doc) {
   renameSync(temporary, file);
 }
 
-/** Adds a pass; returns its token, shown once and never stored. */
-export function createClassPass(runtime, { id, label, until, now = Date.now() }) {
+/** How far ahead each kind of pass may close: a class's link for one class day, a partner's for a season. */
+export const PASS_MAX_DAYS = { class: 7, partner: 120 };
+
+/** Adds a pass; returns its token, shown once and never stored. Ids are never reused, closed or not. */
+export function createClassPass(runtime, { id, label, until, kind = 'class', now = Date.now() }) {
   if (!/^[A-Za-z0-9_-]{1,40}$/.test(id ?? '')) throw new Error('--id: 1–40 letters, digits, - or _');
+  if (kind !== 'class' && kind !== 'partner') throw new Error('--kind: class (the default) or partner');
   const expiresAt = Date.parse(until ?? '');
   if (!Number.isFinite(expiresAt)) throw new Error('--until: a date and time, e.g. 2026-11-18T00:00:00+08:00');
   if (expiresAt <= now) throw new Error('--until is already past');
-  if (expiresAt - now > 7 * 24 * 60 * 60 * 1000) throw new Error('--until: at most 7 days ahead');
+  const maxDays = PASS_MAX_DAYS[kind];
+  if (expiresAt - now > maxDays * 24 * 60 * 60 * 1000) throw new Error(`--until: at most ${maxDays} days ahead for a ${kind} pass`);
   const file = classPassPath(runtime);
   const doc = readDoc(file);
   if (doc.passes.some((pass) => pass.id === id)) throw new Error(`a pass ${id} already exists (close it or pick another id)`);
   const token = randomBytes(18).toString('base64url');
-  doc.passes.push({ id, label: label || id, tokenHash: classPassTokenHash(token), expiresAt: new Date(expiresAt).toISOString(),
-    createdAt: new Date(now).toISOString() });
+  // A class pass is written as before (no kind): what an app without partner passes reads stays the same.
+  doc.passes.push({ id, label: label || id, ...(kind === 'partner' ? { kind } : {}), tokenHash: classPassTokenHash(token),
+    expiresAt: new Date(expiresAt).toISOString(), createdAt: new Date(now).toISOString() });
   writeDoc(file, doc);
-  return { token, expiresAt, file };
+  return { token, expiresAt, file, kind };
+}
+
+/** The link to hand out: a class's for LINE's QR (opens outside LINE), a partner's bare for its button to extend. */
+export function passLink(base, token, kind = 'class') {
+  const root = `${base.replace(/\/$/, '')}/join/${token}`;
+  return kind === 'partner' ? root : `${root}?openExternalBrowser=1`;
 }
 
 /** Closes a pass now (its link stops working at once; entries made with it end at their own capped time). */
@@ -62,8 +81,9 @@ export function closeClassPass(runtime, id, now = Date.now()) {
 }
 
 export function listClassPasses(runtime, now = Date.now()) {
-  return readDoc(classPassPath(runtime)).passes.map(({ id, label, expiresAt }) => ({
-    id, label, closes: new Date(expiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }),
+  return readDoc(classPassPath(runtime)).passes.map(({ id, label, kind, expiresAt }) => ({
+    id, label, kind: kind === 'partner' ? 'partner' : 'class',
+    closes: new Date(expiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }),
     open: Date.parse(expiresAt) > now,
   }));
 }
@@ -87,10 +107,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const options = args(rest);
   if (!options.runtime) throw new Error('--runtime <dir> is required');
   if (command === 'create') {
-    const { token, expiresAt, file } = createClassPass(options.runtime, options);
-    const base = (options['public-url'] || publicUrl(options.runtime) || 'http://127.0.0.1').replace(/\/$/, '');
-    console.log(JSON.stringify({ id: options.id, file, closes: new Date(expiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }),
-      link: `${base}/join/${token}?openExternalBrowser=1` }, null, 2));
+    const { token, expiresAt, file, kind } = createClassPass(options.runtime, options);
+    const base = options['public-url'] || publicUrl(options.runtime) || 'http://127.0.0.1';
+    console.log(JSON.stringify({ id: options.id, kind, file, closes: new Date(expiresAt).toLocaleString('zh-TW', { timeZone: 'Asia/Taipei', hour12: false }),
+      link: passLink(base, token, kind) }, null, 2));
   } else if (command === 'list') {
     console.table(listClassPasses(options.runtime));
   } else if (command === 'close') {

@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useGate } from "@/lib/gate/context";
+import { classPassOf } from "@/lib/gate/class-pass-copy";
 import {
   NOTICE_EVENT,
   TRUEWAVE_CHANGED_EVENT,
@@ -23,21 +25,29 @@ export function TruewaveIntake() {
   const id = user?.id ?? guest?.id ?? null;
   const captured = useRef(false);
   const sending = useRef(false);
+  // Bumped by a capture, so a member already signed in when the codes arrive (through /join, after the first render)
+  // has them sent at once, whatever else renders when.
+  const [captures, setCaptures] = useState(0);
+  const router = useRouter();
+  const href = useRouterState({ select: (s) => s.location.href });
 
-  // The gate screen replaces the page and keeps the URL, so this runs once the gate is open.
+  // The gate screen replaces the page and keeps the URL, so this runs once the gate is open. A class link
+  // (/join/<pass>) hands a 真波 link's from and watch on to the lobby (joinTarget) and the codes are taken there, so
+  // this looks again at each address until it has seen one that is not a class link, whichever renders first. It
+  // reads the router's history, not window.location: a navigation made in an effect renders (and runs this) before
+  // the browser's address bar is written, a moment later.
   useEffect(() => {
     if (captured.current) return;
+    const { pathname, search, hash, state } = router.history.location;
+    if (classPassOf(pathname)) return;
     captured.current = true;
-    const link = capturePendingLink(window.location.search, browserStorage(), Date.now());
+    const link = capturePendingLink(search, browserStorage(), Date.now());
     if (!link) return;
-    try {
-      const next = `${window.location.pathname}${strippedSearch(window.location.search)}${window.location.hash}`;
-      window.history.replaceState(window.history.state, "", next);
-    } catch {
-      /* the address bar keeps the parameters; the pending link is already saved */
-    }
+    // Through the same history, so it lands after any address still waiting to be written, never under it.
+    router.history.replace(`${pathname}${strippedSearch(search)}${hash}`, state);
+    setCaptures((count) => count + 1);
     window.dispatchEvent(new Event(NOTICE_EVENT));
-  }, []);
+  }, [router, href]);
 
   useEffect(() => {
     if (!id || !unlocked || sending.current) return;
@@ -69,7 +79,7 @@ export function TruewaveIntake() {
       if (outcome.changed) window.dispatchEvent(new Event(TRUEWAVE_CHANGED_EVENT));
       window.dispatchEvent(new Event(NOTICE_EVENT));
     })();
-  }, [id, unlocked]);
+  }, [id, unlocked, captures]);
 
   return null;
 }

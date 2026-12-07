@@ -1,6 +1,8 @@
 // 石大哥's 講師平台 (2026-11-29): the practice rounds the coach pages count, read from `morning_sessions`. Thin on
 // purpose: every number is worked out in coach-stats.ts. Teachers and the site owner are left out here, in SQL, so
 // their e-mail addresses and ids never leave the query; guests are always counted (a guest is never staff).
+// Rounds started under a partner's link (2026-12-07, `via: "partner"`, 真波股研's members) are left out here too, so
+// no coach view (live, day, history, and whatever else reads this) ever shows them: privacy by default.
 import type { Sql } from "./db.ts";
 import { coachLessonDate, type CoachFill, type CoachOrder, type CoachRun } from "./coach-stats.ts";
 
@@ -87,6 +89,7 @@ export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: Coac
       LEFT JOIN classroom_profiles p ON p.user_id = s.user_id
       WHERE ((s.created_at >= $1::timestamptz AND s.created_at < $2::timestamptz)
           OR ($3::timestamptz IS NOT NULL AND s.updated_at >= $3::timestamptz))
+        AND s.state_json->>'via' IS DISTINCT FROM 'partner'
         AND (u."isAnonymous" OR NOT (
           COALESCE(p.role = 'teacher', FALSE)
           OR u.id = ANY($4::text[])

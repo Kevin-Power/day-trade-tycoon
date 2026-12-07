@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { GATE_PUBLIC_PATHS, isGatePublicPath } from "./public-path.ts";
+import { GATE_PUBLIC_PATHS, isGatePublicPath, isNoIndexPath } from "./public-path.ts";
 
 describe("gate public paths", () => {
   it("lets visitors try the separate public experience and nothing else", () => {
@@ -21,5 +21,13 @@ describe("gate public paths", () => {
       "/try/", "/try/extra", "/try/api/download/offline", "/try-private", "/TRY",
       "/try%2Fextra", "/try/../teacher", "/license/extra",
     ]) assert.equal(isGatePublicPath(path), false, path);
+  });
+});
+
+describe("search engines (2026-12-07)", () => {
+  it("are told not to index class, partner and teacher links, and only those", () => {
+    for (const path of ["/join", "/join/", "/join/AbCdEfGhIjKlMnOpQrStUvWx", "/join/x/y", "/coach/AbCdEfGhIjKlMnOpQrStUvWx", "/coach/x/y"])
+      assert.equal(isNoIndexPath(path), true, path);
+    for (const path of ["/", "/try", "/joinus", "/coach", "/coaching", "/morning", undefined]) assert.equal(isNoIndexPath(path), false, String(path));
   });
 });

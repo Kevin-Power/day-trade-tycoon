@@ -21,34 +21,49 @@ function cookieValue(headers: Headers, name: string): string | null {
   const pair = (headers.get("cookie") || "").split(";").map(s => s.trim()).find(s => s.startsWith(name + "="));
   return pair ? pair.slice(name.length + 1) : null;
 }
-export function checkGateSession(input: Request | Headers, now = Date.now()): boolean {
+/**
+ * How a valid entry was made (2026-12-07): `via: "partner"` when a partner's link (真波股研) opened the classroom, so
+ * its practice rounds stay off the teacher's pages; nothing for the code or a teacher's class link, and for every
+ * entry made before this field existed. It is inside the signed body, so it cannot be added or changed.
+ */
+export type GateEntry = { via?: "partner" };
+/** The entry this request carries, or null when it carries none (missing, tampered, expired, or another code's). */
+export function readGateSession(input: Request | Headers, now = Date.now()): GateEntry | null {
   const headers = input instanceof Headers ? input : input.headers;
   const cfg = config();
-  if (!isGateHash(cfg.hash)) return false;
+  if (!isGateHash(cfg.hash)) return null;
   const value = cookieValue(headers, cfg.cookieName);
-  if (!value || value.length > 1024) return false;
+  if (!value || value.length > 1024) return null;
   const pieces = value.split(".");
-  if (pieces.length !== 2) return false;
+  if (pieces.length !== 2) return null;
   const [body, supplied] = pieces;
   const expected = signature(body, cfg.secret);
-  if (supplied.length !== expected.length || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return false;
+  if (supplied.length !== expected.length || !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) return null;
   try {
     const data = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
-    return data.v === 1 && Number.isSafeInteger(data.exp) && data.exp > now &&
+    const valid = data.v === 1 && Number.isSafeInteger(data.exp) && data.exp > now &&
       data.exp <= now + MAX_AGE_SECONDS * 1000 && data.gate === fingerprint(cfg.hash);
-  } catch { return false; }
+    if (!valid) return null;
+    return data.via === "partner" ? { via: "partner" } : {};
+  } catch { return null; }
+}
+export function checkGateSession(input: Request | Headers, now = Date.now()): boolean {
+  return readGateSession(input, now) !== null;
 }
 export function requireGateSession(input: Request | Headers): void {
   if (!checkGateSession(input)) throw new GateRequiredError();
 }
-/** `until` (ms) ends the entry earlier than the usual 8 hours: a class pass's entry closes when the pass does. */
-export function issueGateCookie(now = Date.now(), until?: number): string {
+/**
+ * `until` (ms) ends the entry earlier than the usual 8 hours: a class pass's entry closes when the pass does. `via`
+ * records a partner's link (readGateSession); it is signed with the rest of the body.
+ */
+export function issueGateCookie(now = Date.now(), until?: number, via?: "partner"): string {
   const cfg = config();
   if (!isGateHash(cfg.hash)) throw new Error("CLASSROOM_GATE_PASSWORD_HASH is missing or invalid");
   const exp = until === undefined ? now + MAX_AGE_SECONDS * 1000 : Math.min(now + MAX_AGE_SECONDS * 1000, until);
   const maxAge = Math.max(1, Math.floor((exp - now) / 1000));
   const body = Buffer.from(JSON.stringify({ v: 1, exp,
-    nonce: randomBytes(16).toString("hex"), gate: fingerprint(cfg.hash) })).toString("base64url");
+    nonce: randomBytes(16).toString("hex"), gate: fingerprint(cfg.hash), ...(via === "partner" ? { via } : {}) })).toString("base64url");
   return cfg.cookieName + "=" + body + "." + signature(body, cfg.secret) +
     "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" + maxAge + (cfg.secure ? "; Secure" : "");
 }

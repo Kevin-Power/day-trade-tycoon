@@ -134,6 +134,11 @@ export type MorningState = {
   nextAdvanceAt: number;
   /** When this run was created (ms); runs saved before 2026-10-17 have none. */
   startedAt?: number;
+  /**
+   * How the classroom was entered when this run started (2026-12-07): "partner" for a partner's link (真波股研), whose
+   * rounds the teacher's pages never show; none for the code, a teacher's class link, and every earlier run.
+   */
+  via?: "partner";
 };
 /** The recorded books of one stock in one revealed cell; `gaps` are its stretches with no known book (R7). */
 export type MorningBookCell = {
