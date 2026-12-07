@@ -5,6 +5,7 @@ import {
   NOTICE_EVENT,
   PENDING_TTL_MS,
   TRUEWAVE_CHANGED_EVENT,
+  WATCH_MAX,
   capturePendingLink,
   clearPendingLink,
   clearsPendingLink,
@@ -79,6 +80,42 @@ test("a class link leads to the lobby with only a 真波 link's from and watch (
     assert.deepEqual(parseTruewaveLink(target.search), parseTruewaveLink(search), search);
     assert.equal(strippedSearch(target.search), "", search);
   }
+});
+
+test("a class link's target never leaves the site, whatever watch holds; a huge watch is dropped (2026-12-07)", () => {
+  const base = "https://rich.yilutek.com";
+  const hostile = [
+    "//evil.com",
+    "%2F%2Fevil.com",
+    "/%2F/evil.com",
+    "javascript:alert(1)",
+    "javascript%3Aalert(1)",
+    "2330%0D%0ASet-Cookie:%20x=1",
+    "2330\r\nLocation: https://evil.com",
+    "2330%23frag",
+    "https://evil.com/?a=b&c=d",
+  ];
+  for (const watch of hostile) {
+    const target = joinTarget(`?from=truewave&watch=${watch}`);
+    assert.ok(target.startsWith("/?from=truewave&watch="), `${watch} → ${target}`);
+    assert.ok(!/[\r\n#&]/.test(target.slice("/?from=truewave&watch=".length)), `${watch}: nothing in watch starts a line, a fragment or a parameter`);
+    const url = new URL(target, base);
+    assert.equal(url.origin, base, watch);
+    assert.equal(url.pathname, "/", watch);
+    assert.deepEqual([...url.searchParams.keys()], ["from", "watch"], watch);
+    assert.equal(url.searchParams.get("watch"), new URLSearchParams(`watch=${watch}`).get("watch"), `${watch}: watch arrives as given`);
+  }
+  // A repeated from: the first one counts, as parseTruewaveLink reads it.
+  assert.equal(joinTarget("?from=truewave&from=evil&watch=2330"), "/?from=truewave&watch=2330");
+  assert.equal(joinTarget("?from=evil&from=truewave&watch=2330"), "/");
+  assert.equal(joinTarget("?from=truewave%0D%0A&watch=2330"), "/");
+  // Longer than any real list (50 codes are about 350 characters): plain /.
+  assert.equal(WATCH_MAX, 1_000);
+  const fifty = Array.from({ length: 50 }, (_, index) => String(1101 + index)).join(",");
+  assert.equal(joinTarget(`?from=truewave&watch=${fifty}`), `/?from=truewave&watch=${fifty}`);
+  assert.equal(joinTarget(`?from=truewave&watch=${"2330,".repeat(200)}`), `/?from=truewave&watch=${"2330,".repeat(200)}`);
+  assert.equal(joinTarget(`?from=truewave&watch=${"2330,".repeat(200)}1`), "/");
+  assert.equal(joinTarget(`?from=truewave&watch=${"x".repeat(100_000)}`), "/");
 });
 
 test("no capture without from=truewave", () => {

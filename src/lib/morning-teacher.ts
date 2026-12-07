@@ -30,6 +30,7 @@ function records(value: unknown): Record<string, unknown>[] {
 /**
  * Teacher-only: the class's completed daily-lesson rounds, summed per lesson day (2026-11-08, 本課總結). Guests are
  * not class members, so they never appear; abandoned rounds are left out, as the learner's own records leave them.
+ * Rounds started under a partner's link (2026-12-07, 真波股研) are left out too, as on the coach pages.
  */
 export const loadMorningClassSummary = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
@@ -57,6 +58,7 @@ export const loadMorningClassSummary = createServerFn({ method: "GET" })
       FROM morning_sessions s JOIN classroom_profiles p ON p.user_id = s.user_id
       WHERE p.class_code = ${me[0].class_code} AND s.completed AND s.lesson_id LIKE 'fubon-%'
         AND NOT COALESCE(s.state_json->>'abandoned' = 'true', FALSE)
+        AND s.state_json->>'via' IS DISTINCT FROM 'partner
       ORDER BY s.lesson_id DESC, s.created_at ASC, s.id ASC`;
     const summaryRows = rows.flatMap((row): MorningClassRow[] => {
       const date = lessonDate(row.lesson_id);

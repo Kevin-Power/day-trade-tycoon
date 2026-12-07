@@ -59,6 +59,8 @@ export type MorningRequestOptions = {
   dir?: string;
   market?: MorningMarket;
   clock?: number | (() => number);
+  /** How this request's classroom entry was made (the gate cookie); a run started under a partner's link is marked. */
+  via?: "partner";
 };
 const marketOf = (options: MorningRequestOptions) => options.market ?? new MorningMarket(options.dir ?? marketDataDir());
 
@@ -350,6 +352,8 @@ export async function mutateMorningSession(sql: Sql, userId: string, input: unkn
       checkStart(action, picker);
       const source = await market.runSource(date, action.codes, guest);
       state = createMorningState(randomUUID(), action.plan, source, now, action.codes);
+      // Marked at the start and kept for the run's life: the teacher's pages leave a partner member's rounds out.
+      if (options.via === "partner") state.via = "partner";
       await sql`INSERT INTO morning_sessions (id, user_id, lesson_id, state_json)
         VALUES (${state.id}::uuid, ${userId}, ${state.lessonId}, ${JSON.stringify(state)}::jsonb)`;
     }
@@ -441,10 +445,10 @@ export async function serveMorningRequest(
   db: MorningDb,
   userId: string,
   request: MorningRequest,
-  options: { dir?: string; clock?: number | (() => number) } = {},
+  options: { dir?: string; clock?: number | (() => number); via?: "partner" } = {},
 ): Promise<MorningReply> {
   const market = new MorningMarket(options.dir ?? marketDataDir());
-  const settings: MorningRequestOptions = { params: request.params, market, clock: options.clock };
+  const settings: MorningRequestOptions = { params: request.params, market, clock: options.clock, ...(options.via ? { via: options.via } : {}) };
   try {
     const read = await db.read();
     if (request.method === "POST") await prepareAction(read, userId, request.input, request.params, market);

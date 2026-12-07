@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { readAuthConfig } from "@/lib/auth/config.server";
-import { checkGateSession } from "@/lib/gate/session.server";
+import { readGateSession } from "@/lib/gate/session.server";
 import { gateRateKey } from "@/lib/gate/rate-limit.server";
 import { assertInquiryOrigin, readCourseInquiryJson, CourseInquiryError } from "@/lib/course-inquiries.server";
 import { MorningError } from "@/lib/morning-engine";
@@ -14,7 +14,8 @@ const reply = (body: object, status = 200) => Response.json(body, {
 async function handle(request: Request): Promise<Response> {
   let counted = false;
   try {
-    if (!checkGateSession(request)) throw new MorningError(403, "請先進入教室");
+    const entry = readGateSession(request);
+    if (!entry) throw new MorningError(403, "請先進入教室");
     assertInquiryOrigin(request, readAuthConfig().origin, request.method === "POST");
     if (!traffic.enter(gateRateKey(request.headers))) throw new MorningError(429, "操作較頻繁，請稍候再試");
     counted = true;
@@ -29,8 +30,9 @@ async function handle(request: Request): Promise<Response> {
     // The lesson comes from the query (checked there); the market data from MARKET_DATA_DIR, read at run time and
     // never while the transaction is open (PGlite holds every query of the process for its length).
     const params = new URL(request.url).searchParams;
+    // How this entry was made goes along: a round started under a partner's link (真波) is marked as such.
     return reply(await serveMorningRequest({ read: getSql, transaction: withSqlTransaction }, session.user.id,
-      request.method === "POST" ? { method: "POST", params, input } : { method: "GET", params }));
+      request.method === "POST" ? { method: "POST", params, input } : { method: "GET", params }, entry.via ? { via: entry.via } : {}));
   } catch (error) {
     if (error instanceof CourseInquiryError)
       return reply({ ok: false, message: "請從本網站重試早盤練習操作" }, error.status);

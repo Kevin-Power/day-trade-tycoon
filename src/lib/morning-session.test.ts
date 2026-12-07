@@ -305,3 +305,28 @@ test("a list that changes between the reading and the transaction is read again,
     assert.equal(transactions, 6, "aborted once for the new list's stocks, then served with the catalog already read");
   });
 }));
+
+// 2026-12-07: a round started under a partner's link (真波股研) is stored with `via: "partner"`, kept through its
+// actions, so the teacher's pages can leave it out; a round started any other way carries no mark.
+test("a round started under a partner entry is stored with the mark and keeps it; others carry none", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    const db: MorningDb = { read: () => sqlFor(classroom.db), transaction: (run) => classroom.db.transaction((tx) => run(sqlFor(tx))) };
+    const post = async (user: string, input: unknown, via?: "partner", now = 0) =>
+      served(await serveMorningRequest(db, user, { method: "POST", params: new URLSearchParams({ lesson: MAIN }), input },
+        { dir, clock: now, ...(via ? { via } : {}) }));
+    const stored = async (id: string) =>
+      (await classroom.db.query<{ via: string | null }>("SELECT state_json->>'via' AS via FROM morning_sessions WHERE id = $1::uuid", [id])).rows[0].via;
+
+    const marked = (await post("guest", { ...guestStart(), guestTerms: true }, "partner")).state!;
+    assert.equal(await stored(marked.id), "partner");
+    await post("guest", { action: "advance", requestId: randomUUID(), id: marked.id, expectedRevision: 0 }, undefined, 1000);
+    assert.equal(await stored(marked.id), "partner", "an action made under another entry keeps the mark of the start");
+
+    const normal = (await post("alice", { action: "start", requestId: randomUUID(), codes: ["2330"], plan: guestStart().plan })).state!;
+    assert.equal(await stored(normal.id), null);
+    // A start that returns the learner's unfinished run gives it back unchanged, mark or no mark.
+    assert.equal((await post("alice", { action: "start", requestId: randomUUID(), codes: ["2330"], plan: guestStart().plan }, "partner")).state!.id, normal.id);
+    assert.equal(await stored(normal.id), null);
+  });
+}));

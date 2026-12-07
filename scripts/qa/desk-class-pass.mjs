@@ -34,7 +34,9 @@ const closed = createClassPass(state.runtime, { id: `qa-closed-${stamp}`, label:
 closeClassPass(state.runtime, `qa-closed-${stamp}`);
 /** The owner's command, run as the owner would; the token is read back from the link it prints. */
 const script = fileURLToPath(new URL("../hosting/class-pass.mjs", import.meta.url));
-const partnerUntil = new Date(stamp + 100 * 86_400_000).toISOString();
+// A Taipei midnight about 100 days ahead, as the owner's 2027-03-01T00:00:00+08:00: shown as 24:00 of the day before.
+const DAY = 86_400_000;
+const partnerUntil = new Date(Math.ceil((stamp + 100 * DAY + 8 * 3_600_000) / DAY) * DAY - 8 * 3_600_000).toISOString();
 function createPartner(id) {
   const printed = JSON.parse(execFileSync(process.execPath, [script, "create", "--runtime", state.runtime, "--id", id, "--kind", "partner",
     "--label", "真波股研會員", "--until", partnerUntil, "--public-url", state.appBase], { encoding: "utf8" }));
@@ -46,11 +48,14 @@ function createPartner(id) {
 const truewave = createPartner(`qa-truewave-${stamp}`);
 const truewaveClosed = createPartner(`qa-truewave-closed-${stamp}`);
 execFileSync(process.execPath, [script, "close", "--runtime", state.runtime, "--id", `qa-truewave-closed-${stamp}`], { encoding: "utf8" });
-/** 「2027/03/01 00:00」 in Taipei, as the partner screens write a closing time. */
+/** 「2027/02/28 24:00」 in Taipei, as the partner screens write a closing time (midnight is 24:00 of the day before). */
 const taipeiFull = (iso) => {
-  const t = new Date(Date.parse(iso) + 8 * 3_600_000);
+  const local = Date.parse(iso) + 8 * 3_600_000;
+  const midnight = local % DAY === 0;
+  const t = new Date(local - (midnight ? 1 : 0));
   const pad = (value) => String(value).padStart(2, "0");
-  return `${t.getUTCFullYear()}/${pad(t.getUTCMonth() + 1)}/${pad(t.getUTCDate())} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
+  const day = `${t.getUTCFullYear()}/${pad(t.getUTCMonth() + 1)}/${pad(t.getUTCDate())}`;
+  return midnight ? `${day} 24:00` : `${day} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
 };
 /** Words of the teacher's class link that a partner's screen must never show. */
 const CLASS_WORDS = /講師|上課當天|課程連結|今天的 QR/;
@@ -190,7 +195,8 @@ const truewaveRows = [];
     await page.goto(`${truewave.link}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "進入交易教室" }).waitFor({ timeout: 20000 });
     if (await page.getByLabel("教室入場碼", { exact: true }).count()) fail(`${where}: the 真波 partner link asks for the code`);
-    const line = `真波股研會員專用連結，有效到 ${taipeiFull(partnerUntil)}`;
+    const line = `真波股研會員專用連結，有效到 ${taipeiFull(partnerUntil)} 止`;
+    if (!line.includes(" 24:00 止")) fail(`${where}: the QA's closing time is not a midnight (${partnerUntil})`);
     if (!(await page.getByText(line, { exact: true }).isVisible().catch(() => false))) fail(`${where}: the link does not say 「${line}」`);
     if (!(await page.getByText(PARTNER_NOTE, { exact: true }).isVisible().catch(() => false))) fail(`${where}: no 「${PARTNER_NOTE}」`);
     await noClassWords(page, where);
@@ -261,6 +267,42 @@ const truewaveRows = [];
     fail(`${where}: ${error.message.split("\n")[0]}`);
   }
   await context.close();
+}
+
+// 6. When the look at the link cannot be answered (offline, too many tries), the form shows; a 真波 link (its list in
+// the address) is still worded for 真波's members, and so is the refusal of a closed or wrong link after 進入教室.
+for (const [where, token, expected] of [
+  ["truewave-closed-unchecked", () => truewaveClosed.token, `這個專用連結已經關閉。${PARTNER_NEXT}`],
+  ["truewave-wrong-unchecked", () => "y".repeat(24), `這個專用連結不正確。${PARTNER_NEXT}`],
+]) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    await page.route("**/api/gate?check=pass", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+    await page.goto(`${state.appBase}/join/${token()}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "進入交易教室" }).waitFor({ timeout: 20000 });
+    if (!(await page.getByText(PARTNER_NOTE, { exact: true }).isVisible().catch(() => false))) fail(`${where}: no 「${PARTNER_NOTE}」 on the unchecked form`);
+    await page.getByRole("checkbox").check();
+    await page.getByRole("button", { name: "進入教室" }).click();
+    const alert = page.getByRole("alert");
+    await alert.waitFor({ timeout: 10000 });
+    const said = ((await alert.textContent()) ?? "").trim();
+    if (!said.startsWith(expected)) fail(`${where}: the refusal says 「${said}」`);
+    await noClassWords(page, where);
+    const href = await alert.getByRole("link", { name: "改用入場碼進入" }).getAttribute("href").catch(() => null);
+    if (href !== "/?from=truewave&watch=2330,3037,00878") fail(`${where}: 改用入場碼進入 goes to ${href}`);
+    await page.screenshot({ path: `${out}${where}.png`, fullPage: true });
+  } catch (error) {
+    fail(`${where}: ${error.message.split("\n")[0]}`);
+  }
+  await context.close();
+}
+
+// 7. Class and partner links stay out of search engines; other pages are as before.
+for (const [path, tagged] of [[`/join/${truewave.token}`, true], [`/join/${open.token}?openExternalBrowser=1`, true], ["/", false], ["/try", false]]) {
+  const response = await fetch(state.appBase + path, { redirect: "manual" });
+  const robots = response.headers.get("x-robots-tag");
+  if (tagged ? robots !== "noindex, nofollow" : robots !== null) fail(`${path.replace(/[A-Za-z0-9_-]{20,}/, "<token>")}: X-Robots-Tag is ${robots}`);
 }
 
 await browser.close();

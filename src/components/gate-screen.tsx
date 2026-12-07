@@ -11,7 +11,9 @@ import {
   CLASS_PASS_NOTE,
   CLASS_PASS_USE_CODE,
   PARTNER_PASS_CHECKING,
+  PARTNER_PASS_CLOSED,
   PARTNER_PASS_CLOSED_TITLE,
+  PARTNER_PASS_INVALID,
   PARTNER_PASS_INVALID_TITLE,
   PARTNER_PASS_NEXT,
   PARTNER_PASS_NOTE,
@@ -24,7 +26,8 @@ import { joinTarget } from "@/lib/truewave-intake";
 
 type Props = {
   onOpen: () => void;
-  submit: (password: string) => Promise<{ ok: boolean; reason?: string }>;
+  /** `pass`: why a class link was refused ("invalid" or "expired"), so a partner's members get their own words. */
+  submit: (password: string) => Promise<{ ok: boolean; reason?: string; pass?: "invalid" | "expired" }>;
   /** Opened from the teacher's class link (/join/…): no code to type, only the agreement; submit sends the pass. */
   classPass?: boolean;
   /**
@@ -83,7 +86,9 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
         onOpen();
         return;
       }
-      setError(result.reason || "密碼錯誤");
+      // The server cannot tell a partner's wrong link from a teacher's; the screen can (the check, or the list).
+      if (classPass && partner && result.pass) setError(result.pass === "expired" ? PARTNER_PASS_CLOSED : PARTNER_PASS_INVALID);
+      else setError(result.reason || "密碼錯誤");
     } catch {
       setError("暫時無法核對入場碼，請稍後再試。");
     } finally {

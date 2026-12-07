@@ -36,6 +36,26 @@ test('counts entries by how, device, model and place, and errors by message', ()
   }
 });
 
+test('a partner link (真波) is counted on its own line, as entered, never as a class link (2026-12-07)', () => {
+  const runtime = mkdtempSync(join(tmpdir(), 'visit-report-'));
+  try {
+    mkdirSync(join(runtime, 'data', 'visits'), { recursive: true });
+    const lines = (list) => list.map((item) => JSON.stringify(item)).join('\n') + '\n';
+    writeFileSync(join(runtime, 'data', 'visits', '2026-12-08.jsonl'), lines([
+      { t: '2026-12-08T11:01:00Z', entry: 'class-pass', pass: '20261208', device: 'iPhone', os: 'iOS', browser: 'Safari' },
+      { t: '2026-12-08T11:02:00Z', entry: 'partner-pass', pass: 'truewave', device: 'iPhone', os: 'iOS', browser: 'Safari' },
+      { t: '2026-12-08T11:03:00Z', entry: 'partner-pass', pass: 'truewave', device: 'Android 手機', os: 'Android', browser: 'Chrome' },
+      { t: '2026-12-08T11:04:00Z', entry: 'partner-closed', device: 'iPhone', os: 'iOS', browser: 'Safari' },
+    ]));
+    const report = visitReport(runtime);
+    assert.equal(report.entered, 3);
+    assert.deepEqual(report.byEntry, [['真波專用連結進入', 2], ['真波專用連結已關閉', 1], ['課程連結（QR）進入', 1]]);
+    assert.deepEqual(report.byPass, [['truewave', 2], ['20261208', 1]]);
+  } finally {
+    rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
 test('sums the replay summaries by device: gap buckets, hidden time and the fallback share (2026-11-29)', () => {
   const runtime = mkdtempSync(join(tmpdir(), 'visit-report-'));
   try {

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { PGlite } from "@electric-sql/pglite";
 import { loadCoachRuns } from "./coach-runs.server.ts";
+import { clearCoachCaches, coachDay, coachHistory, coachLive } from "./coach-data.server.ts";
 import { dayReflections, dayScores, personNames } from "./coach-stats.ts";
 import type { Sql } from "./db.ts";
 
@@ -102,6 +103,64 @@ test("coach rounds: guests and students in, teachers and the owner out, no e-mai
       assert.ok(!shown.includes(secret), `nothing like ${secret} is shown`);
     assert.ok(shown.includes("訪客 1 號") && shown.includes("小安") && shown.includes('"mail"'));
   } finally {
+    await db.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// 2026-12-07: a round started under a partner's link (真波股研, `via: "partner"`) never reaches the teacher's pages.
+test("coach rounds: a 真波 member's rounds are left out of every coach view; a normal student is still counted", async () => {
+  const root = await mkdtemp(join(tmpdir(), "coach-runs-partner-"));
+  const db = new PGlite({ dataDir: join(root, "pglite") });
+  clearCoachCaches();
+  try {
+    for (const migration of ["0001_auth.sql", "0003_classroom.sql", "0004_admin_setup.sql", "0007_morning_replay.sql", "0008_anonymous_users.sql"])
+      await db.exec(await readFile(new URL("../../migrations/" + migration, import.meta.url), "utf8"));
+    for (const [id, name, anonymous] of [["student", "student-name", false], ["member", "truewave-member", false], ["guest-tw", "Guest", true]] as const)
+      await db.query('INSERT INTO "user"(id,name,email,"emailVerified","isAnonymous") VALUES($1,$2,$3,FALSE,$4)', [id, name, `${id}@example.test`, anonymous]);
+    await db.exec(`INSERT INTO classroom_profiles(user_id,display_name,role,class_code) VALUES
+      ('student','小安','student','GWVGZ'), ('member','真波會員','student','GWVGZ')`);
+    let serial = 0;
+    const insert = async (user: string, created: number, state: Record<string, unknown>) => {
+      serial += 1;
+      await db.query(
+        `INSERT INTO morning_sessions(id,user_id,lesson_id,state_json,completed,created_at,updated_at) VALUES($1::uuid,$2,$3,$4::jsonb,TRUE,$5::timestamptz,$5::timestamptz)`,
+        [`00000000-0000-4000-8000-${String(serial).padStart(12, "0")}`, user, "fubon-20261127-am", JSON.stringify(state), new Date(created).toISOString()],
+      );
+    };
+    const state = (extra: Record<string, unknown> = {}) => ({
+      cursor: 60, startingCash: 10_000_000, equity: 10_001_000, reflection: "有等過前高",
+      plan: { focusCode: "2308", entry: "站上前高再買", stop: "s", bias: "bullish", reason: "r" },
+      orders: [{ id: "o1" }], fills: [{ id: "o1", code: "2308", side: "buy" }], ...extra,
+    });
+    // Each of five people practises: the student as before, and a 真波 member (an account and a guest) under the link.
+    await insert("student", at("20:00"), state());
+    await insert("member", at("20:01"), state({ via: "partner", reflection: "真波會員的復盤" }));
+    await insert("guest-tw", at("20:02"), state({ via: "partner", plan: { focusCode: "2308", entry: "真波會員的進場", stop: "s", bias: "bullish", reason: "r" } }));
+    // A mark that is not "partner" (an old or foreign value) is a normal round.
+    await insert("member", at("20:03"), state({ via: "code" }));
+
+    const sql = sqlFor(db);
+    const from = at("00:00");
+    const to = from + 24 * 60 * 60 * 1000;
+    for (const query of [{ from, to }, { from, to, withText: true }, { from, to, savedSince: at("00:00", "2026-11-01") }]) {
+      const runs = await loadCoachRuns(sql, query, CONFIG);
+      assert.deepEqual(runs.map((run) => run.person), ["student", "member"], JSON.stringify(query));
+      assert.ok(!JSON.stringify(runs).includes("真波會員的"), "no partner plan or 復盤 text");
+    }
+
+    const deps = { sql, config: CONFIG, now: at("20:30"), dir: "", historyFile: join(root, "coach-history.json") };
+    const live = await coachLive(deps);
+    assert.equal(live.counts.people, 2, "the student and the member's own normal round");
+    assert.equal(live.counts.rounds, 2);
+    const day = await coachDay(deps, "2026-12-01");
+    assert.ok(!JSON.stringify(day).includes("真波會員的"), "the day view shows no partner text");
+    assert.equal(day.scores.people, 2);
+    assert.equal(day.reflections.length, 2, "the student's and the member's normal round");
+    const history = await coachHistory(deps);
+    assert.ok(history.practiceDays.includes("2026-12-01"));
+  } finally {
+    clearCoachCaches();
     await db.close();
     await rm(root, { recursive: true, force: true });
   }

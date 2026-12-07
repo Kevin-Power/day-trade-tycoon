@@ -13,7 +13,15 @@ import { hasPerf, PERF_COUNT_KEYS, PERF_REASONS, type PerfCountKey, type PerfCou
  * `client-errors/` the same way, and how the replay ran on their devices to `client-perf/` (2026-11-29). Writing never
  * fails or slows a request: a full or unwritable log is skipped.
  */
-export type VisitEntry = "code" | "class-pass" | "code-refused" | "pass-closed" | "pass-invalid";
+export type VisitEntry =
+  | "code"
+  | "class-pass"
+  | "code-refused"
+  | "pass-closed"
+  | "pass-invalid"
+  // A partner's link (2026-12-07, 真波股研): entered with it, or tried after it closed; never counted as a class link.
+  | "partner-pass"
+  | "partner-closed";
 
 /** What the gate page sends along with the code: the Android model its browser handed over, and where it came from. */
 export type ClientHints = { model?: unknown; platformVersion?: unknown; from?: unknown };

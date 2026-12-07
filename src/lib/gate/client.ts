@@ -71,17 +71,22 @@ export async function checkClassPass(pass: string): Promise<ClassPassStatus | nu
   }
 }
 
-/** The teacher's class link (/join/<pass>): the server opens the classroom until the pass closes. */
-export async function submitClassPass(pass: string): Promise<{ ok: boolean; reason?: string }> {
+/**
+ * The teacher's class link (/join/<pass>): the server opens the classroom until the pass closes. A refused link says
+ * why in `pass` ("invalid" or "expired"), so a partner's link can be worded for its members (gate-screen.tsx).
+ */
+export async function submitClassPass(pass: string): Promise<{ ok: boolean; reason?: string; pass?: "invalid" | "expired" }> {
   try {
     const res = await fetch("/api/gate", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ pass, client: await clientHints() }),
     });
-    const payload = (await res.json()) as { ok?: boolean; reason?: string };
+    const payload = (await res.json()) as { ok?: boolean; reason?: string; pass?: unknown };
     if (payload?.ok) return { ok: true };
-    return { ok: false, reason: payload?.reason || "課程連結無效。" };
+    const why = payload?.pass;
+    const refused: { pass?: "invalid" | "expired" } = why === "invalid" || why === "expired" ? { pass: why } : {};
+    return { ok: false, reason: payload?.reason || "課程連結無效。", ...refused };
   } catch {
     return { ok: false, reason: "教室入口暫時連不上，再試一次。" };
   }

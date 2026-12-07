@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { useCurrentUserState } from "@/lib/auth/use-current-user";
 import { useGate } from "@/lib/gate/context";
@@ -25,6 +25,9 @@ export function TruewaveIntake() {
   const id = user?.id ?? guest?.id ?? null;
   const captured = useRef(false);
   const sending = useRef(false);
+  // Bumped by a capture, so a member already signed in when the codes arrive (through /join, after the first render)
+  // has them sent at once, whatever else renders when.
+  const [captures, setCaptures] = useState(0);
   const router = useRouter();
   const href = useRouterState({ select: (s) => s.location.href });
 
@@ -42,6 +45,7 @@ export function TruewaveIntake() {
     if (!link) return;
     // Through the same history, so it lands after any address still waiting to be written, never under it.
     router.history.replace(`${pathname}${strippedSearch(search)}${hash}`, state);
+    setCaptures((count) => count + 1);
     window.dispatchEvent(new Event(NOTICE_EVENT));
   }, [router, href]);
 
@@ -75,7 +79,7 @@ export function TruewaveIntake() {
       if (outcome.changed) window.dispatchEvent(new Event(TRUEWAVE_CHANGED_EVENT));
       window.dispatchEvent(new Event(NOTICE_EVENT));
     })();
-  }, [id, unlocked]);
+  }, [id, unlocked, captures]);
 
   return null;
 }

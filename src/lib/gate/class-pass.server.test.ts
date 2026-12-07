@@ -16,6 +16,7 @@ import {
   parseClassPassStatus,
   partnerPassClosedLine,
   partnerPassLine,
+  partnerTimeText,
 } from "./class-pass-copy.ts";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWx";
@@ -142,9 +143,13 @@ test("a look at a partner link adds its kind and closing time; never the token o
 });
 
 test("a partner link's words name its label, never the teacher or the class day", () => {
-  assert.equal(partnerPassLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結，有效到 2027/03/01 00:00");
+  // A link closing at midnight is written as 24:00 of the day before: it lasts through 2/28.
+  assert.equal(partnerPassLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結，有效到 2027/02/28 24:00 止");
   assert.equal(partnerPassLine("真波股研會員", undefined), "真波股研會員專用連結");
-  assert.equal(partnerPassClosedLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結在 2027/03/01 00:00 關閉。");
+  assert.equal(partnerPassClosedLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結在 2027/02/28 24:00 關閉。");
+  assert.equal(partnerTimeText(Date.parse("2026-12-07T11:10:00+08:00")), "2026/12/07 11:10", "closed early with `close`");
+  assert.equal(partnerTimeText(Date.parse("2027-01-01T00:00:00+08:00")), "2026/12/31 24:00", "across a year");
+  assert.equal(partnerTimeText(Date.parse("2027-03-01T00:00:30+08:00")), "2027/03/01 00:00", "only midnight itself is 24:00");
   assert.equal(partnerPassClosedLine("", ""), "這個專用連結已經關閉。");
   for (const text of [PARTNER_PASS_NOTE, PARTNER_PASS_NEXT, PARTNER_PASS_CLOSED, partnerPassLine("真波股研會員", "2027-02-28T16:00:00.000Z")])
     assert.ok(!/講師|上課|課程|今天的 QR/.test(text), text);
