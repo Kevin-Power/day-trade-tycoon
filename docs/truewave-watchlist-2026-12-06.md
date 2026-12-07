@@ -245,3 +245,20 @@
 - QA：
   - `desk-coach`（`truewave-recheck-coach`）全部通過：真波會員 +0、學生 +1；`/coach/<講師連結>` 帶 noindex，`/coach` 沒有。
   - `desk-class-1201`（`truewave-recheck-1201`）全部通過：站長帳號開 `/teacher`，「早盤練習 · 本課總結」卡讀得出來，沒有「暫時無法讀取」。那次 QA 班上沒有完成的局，卡片顯示「班上還沒有完成的早盤練習。」；局數算不算對，由上面的 PGlite 測試驗證。
+
+## 上線：真波專用連結（2026-12-07 11:59 台北）
+
+- 發行版 `20261207T035814498Z`（358 個檔案），主線合併 `5deea08`。11:58:55 停站，11:59:19 開站，停了 24 秒。
+  - 備份 `backups/2026-12-07T03-58-59-346Z`（1,105 個檔案，核對過）。
+  - 回復：`hosting.json` 的 appEntry 指回 `20261206T023818293Z`。回復前要先關閉連結，見上面第 0 步。
+- 驗證：
+  - `npm test` 1,521 項，1,516 通過、4 略過、1 失敗。失敗的是 `write-atomic.test.mjs`，整套一起跑時偶發 Windows 檔案鎖定；單獨重跑兩次都 10/10 通過，這次也沒改到那裡。
+  - typecheck、eslint、build 都通過。
+  - 整合測試 4/4。
+  - verify-release 通過。
+  - post-checks 通過：`/join/*`、`/coach/<連結>` 回 `noindex, nofollow`，`/` 沒有；不存在的連結回 `invalid`、不給 cookie。
+- 已在正式站建立通行證：`--id truewave --kind partner --label "真波股研會員"`，到 2027/02/28 24:00 為止。
+  - 檢查回 `open`／`partner`，不給 cookie，也不含連結內容。
+  - 連結只交給站長，存在 `artifacts/truewave-link-20261207/`（git 不追蹤）。不寫進 git、文件或對話紀錄以外的地方。
+- 真波按鈕的網址：`<專用連結>?from=truewave&watch=<代號,代號,…>`。
+- 關閉：`node scripts/hosting/class-pass.mjs close --runtime <主機資料夾> --id truewave`。已經進來的人最多再待 8 小時；要立刻全部登出，就改入場碼。
