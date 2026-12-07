@@ -20,4 +20,22 @@
 
 ## 上線
 
-還沒上線。等站長說「上線」。
+站長 12/7 晚上說「上線 請給我明天上課用QR Code」。
+
+- 併進主線：`a050a3e`（從 3c36fec 合併 claude/coach-records）。衝突三處，都是兩邊各加一行，兩邊都留：
+  - `coach-runs.server.ts` 的查詢同時排除真波專用連結的局（`via = partner`）和訪客（只在出席紀錄）。所以出席紀錄也不會出現真波會員。
+  - `desk-server.mjs` 的用法說明。
+  - `desk-coach.mjs` 的說明和真波隱私檢查。
+- 合併後 `npm test` 1,532 個測試，1,528 通過、4 略過、0 失敗；typecheck、改過檔案的 eslint 乾淨。
+- 發行版 `20261207T124224055Z`（359 個檔案）：
+  - integration 4/4 通過。
+  - 發行版上的 QA 全部通過：`QA_COACH_SEED=1` 加 desk-coach（390／320 寬，種子班級的部位風險、出席紀錄、複製訊息；真波會員 +0、學生 +1），以及 desk-pages。
+- 2026-12-07 20:44 台北時間上線，停站約 20 秒（12:44:10Z 停、12:44:30Z 恢復）。
+  - 備份 `backups/2026-12-07T12-44-12-126Z`（1,106 個檔案，核對過）。
+  - verify-release 通過（54 個公開檔案，雜湊相符）。
+  - post-checks 跟上一版相同，另外多了這幾項：
+    - `/api/coach/students`、`/api/coach/day` 沒帶講師連結回 401。
+    - 講師平台的程式檔有「部位風險、出席紀錄、部位穩的人、要提醒的人、複製給學生（貼到 LINE）、上課日人數」。
+  - 稽核資料夾 `artifacts/deploy-20261207-coach-records/`。
+- 回復方式：`host.ps1 stop`，把 `hosting.json` 的 appEntry 指回 `20261207T035814498Z`，再 `host.ps1 start`。
+- 同一晚做了 12/8 課程連結 `20261208`（12/9 00:00 關閉），QR 卡在 `artifacts/class-20261208/`（不進 git）。
