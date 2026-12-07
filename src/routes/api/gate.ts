@@ -3,7 +3,7 @@ import { checkGateSession, clearGateCookie, gateConfigured, isAllowedGateOrigin,
 import { verifyGatePassword } from "@/lib/gate/password.server";
 import { GateRateLimiter, gateRateKey } from "@/lib/gate/rate-limit.server";
 import { checkClassPass, classPassCheckReply } from "@/lib/gate/class-pass.server";
-import { CLASS_PASS_CLOSED, CLASS_PASS_INVALID } from "@/lib/gate/class-pass-copy";
+import { CLASS_PASS_CLOSED, CLASS_PASS_INVALID, PARTNER_PASS_CLOSED } from "@/lib/gate/class-pass-copy";
 import { recordVisit, type ClientHints } from "@/lib/visits/visit-log.server";
 
 const limiter = new GateRateLimiter();
@@ -70,7 +70,9 @@ export const Route = createFileRoute("/api/gate")({
         const checked = checkClassPass(pass);
         if (!checked.ok) {
           recordVisit(request, checked.reason === "expired" ? "pass-closed" : "pass-invalid", { client });
-          return reply({ ok: false, reason: checked.reason === "expired" ? CLASS_PASS_CLOSED : CLASS_PASS_INVALID, pass: checked.reason }, 401);
+          // A closed partner link (2026-12-07) is worded for the partner's members, never the teacher's class day.
+          const reason = checked.reason === "invalid" ? CLASS_PASS_INVALID : checked.kind === "partner" ? PARTNER_PASS_CLOSED : CLASS_PASS_CLOSED;
+          return reply({ ok: false, reason, pass: checked.reason }, 401);
         }
         limiter.clear(key);
         recordVisit(request, "class-pass", { pass: checked.pass.id, client });

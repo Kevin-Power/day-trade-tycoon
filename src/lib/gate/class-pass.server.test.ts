@@ -4,11 +4,26 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { classPassCheckReply, classPassFile, classPassTokenHash, checkClassPass, readClassPasses, type ClassPass } from "./class-pass.server.ts";
-import { classPassClosedLine, classPassOf, parseClassPassStatus } from "./class-pass-copy.ts";
+import {
+  CLASS_PASS_CLOSED,
+  CLASS_PASS_NEXT,
+  CLASS_PASS_NOTE,
+  PARTNER_PASS_CLOSED,
+  PARTNER_PASS_NEXT,
+  PARTNER_PASS_NOTE,
+  classPassClosedLine,
+  classPassOf,
+  parseClassPassStatus,
+  partnerPassClosedLine,
+  partnerPassLine,
+} from "./class-pass-copy.ts";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWx";
 const CLOSES = Date.parse("2026-11-18T00:00:00+08:00");
-const pass: ClassPass = { id: "20261117", label: "11/17 週二課程", tokenHash: classPassTokenHash(TOKEN), expiresAt: CLOSES };
+const pass: ClassPass = { id: "20261117", label: "11/17 週二課程", kind: "class", tokenHash: classPassTokenHash(TOKEN), expiresAt: CLOSES };
+const PARTNER_TOKEN = "PaRtNeRtOkEnTrUeWaVe1234";
+const PARTNER_CLOSES = Date.parse("2027-03-01T00:00:00+08:00");
+const partner: ClassPass = { id: "truewave", label: "真波股研會員", kind: "partner", tokenHash: classPassTokenHash(PARTNER_TOKEN), expiresAt: PARTNER_CLOSES };
 
 test("the class's link opens the classroom until midnight, then says it is closed", () => {
   const before = checkClassPass(TOKEN, CLOSES - 1, [pass]);
@@ -88,4 +103,53 @@ test("the closed link's words, and only well-formed answers are used", () => {
   assert.deepEqual(parseClassPassStatus({ status: "invalid", label: "x" }), { status: "invalid" });
   for (const body of [null, "open", {}, { ok: false, reason: "嘗試太多次，稍後再試" }, { status: "ok" }])
     assert.equal(parseClassPassStatus(body), null, JSON.stringify(body));
+});
+
+// 2026-12-07: a partner's link (真波股研's members) works the same, worded without the teacher and the class day.
+test("a partner pass is read with its kind; anything else in the file is a class pass", () => {
+  const dir = mkdtempSync(join(tmpdir(), "class-pass-"));
+  const file = join(dir, "class-passes.json");
+  writeFileSync(file, JSON.stringify({
+    passes: [
+      { id: pass.id, label: pass.label, tokenHash: pass.tokenHash, expiresAt: "2026-11-17T16:00:00.000Z" },
+      { id: partner.id, label: partner.label, kind: "partner", tokenHash: partner.tokenHash, expiresAt: "2027-02-28T16:00:00.000Z" },
+      { id: "odd", label: "odd", kind: "teacher", tokenHash: pass.tokenHash, expiresAt: "2026-11-17T16:00:00.000Z" },
+    ],
+  }));
+  assert.deepEqual(readClassPasses(file).map((item) => [item.id, item.kind]), [["20261117", "class"], ["truewave", "partner"], ["odd", "class"]]);
+  assert.deepEqual(readClassPasses(file)[1], partner);
+});
+
+test("a partner pass opens until it closes; closed, it says it is a partner's", () => {
+  const open = checkClassPass(PARTNER_TOKEN, PARTNER_CLOSES - 1, [pass, partner]);
+  assert.equal(open.ok, true);
+  assert.equal(open.ok && open.pass.kind, "partner");
+  assert.deepEqual(checkClassPass(PARTNER_TOKEN, PARTNER_CLOSES, [pass, partner]), { ok: false, reason: "expired", kind: "partner" });
+  assert.deepEqual(checkClassPass(TOKEN, CLOSES, [pass, partner]), { ok: false, reason: "expired" }, "a class pass's answer is unchanged");
+});
+
+test("a look at a partner link adds its kind and closing time; never the token or its hash", () => {
+  const open = classPassCheckReply(PARTNER_TOKEN, PARTNER_CLOSES - 1, [partner]);
+  assert.deepEqual(open, { status: "open", label: "真波股研會員", kind: "partner", closesAt: "2027-02-28T16:00:00.000Z" });
+  const closed = classPassCheckReply(PARTNER_TOKEN, PARTNER_CLOSES, [partner]);
+  assert.deepEqual(closed, { status: "expired", label: "真波股研會員", closedAt: "2027-02-28T16:00:00.000Z", kind: "partner" });
+  const json = JSON.stringify([open, closed]);
+  assert.ok(!json.includes(PARTNER_TOKEN) && !json.includes(partner.tokenHash));
+  assert.deepEqual(parseClassPassStatus(JSON.parse(JSON.stringify(open))), open);
+  assert.deepEqual(parseClassPassStatus(JSON.parse(JSON.stringify(closed))), closed);
+  assert.deepEqual(parseClassPassStatus({ status: "expired", kind: "partner" }), { status: "expired", label: "", closedAt: "", kind: "partner" });
+  assert.deepEqual(parseClassPassStatus({ status: "open", label: "x", kind: "teacher" }), { status: "open", label: "x" });
+});
+
+test("a partner link's words name its label, never the teacher or the class day", () => {
+  assert.equal(partnerPassLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結，有效到 2027/03/01 00:00");
+  assert.equal(partnerPassLine("真波股研會員", undefined), "真波股研會員專用連結");
+  assert.equal(partnerPassClosedLine("真波股研會員", "2027-02-28T16:00:00.000Z"), "真波股研會員專用連結在 2027/03/01 00:00 關閉。");
+  assert.equal(partnerPassClosedLine("", ""), "這個專用連結已經關閉。");
+  for (const text of [PARTNER_PASS_NOTE, PARTNER_PASS_NEXT, PARTNER_PASS_CLOSED, partnerPassLine("真波股研會員", "2027-02-28T16:00:00.000Z")])
+    assert.ok(!/講師|上課|課程|今天的 QR/.test(text), text);
+  // The class link's words are exactly as before.
+  assert.equal(CLASS_PASS_NOTE, "這是講師給的課程連結，不用輸入入場碼。連結只在上課當天有效，晚上 12:00 關閉。");
+  assert.equal(CLASS_PASS_CLOSED, "這個課程連結已經關閉（上課當天晚上 12:00 關閉）。請向講師索取入場碼。");
+  assert.equal(CLASS_PASS_NEXT, "請跟講師拿今天的 QR，或用入場碼進入。");
 });

@@ -10,7 +10,14 @@ import {
   CLASS_PASS_NEXT,
   CLASS_PASS_NOTE,
   CLASS_PASS_USE_CODE,
+  PARTNER_PASS_CHECKING,
+  PARTNER_PASS_CLOSED_TITLE,
+  PARTNER_PASS_INVALID_TITLE,
+  PARTNER_PASS_NEXT,
+  PARTNER_PASS_NOTE,
   classPassClosedLine,
+  partnerPassClosedLine,
+  partnerPassLine,
   type ClassPassStatus,
 } from "@/lib/gate/class-pass-copy";
 import { joinTarget } from "@/lib/truewave-intake";
@@ -46,18 +53,24 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
       active = false;
     };
   }, [checking, checkPass]);
+  // A partner's link (2026-12-07) is worded without the teacher and the class day: known from the check, or, while the
+  // kind is unknown (still checking, no answer, no such link), guessed from a partner list riding on the address.
+  const listLink = classPass && codeEntryHref() !== "/";
+  const partner =
+    passStatus === "checking" || passStatus === null || passStatus.status === "invalid" ? listLink : passStatus.kind === "partner";
 
   if (passStatus === "checking")
     return (
       <ClassroomAuthLayout>
         <p role="status" className="flex items-center gap-2 text-base text-muted">
           <LoaderCircle className="animate-spin" aria-hidden="true" />
-          {CLASS_PASS_CHECKING}
+          {partner ? PARTNER_PASS_CHECKING : CLASS_PASS_CHECKING}
         </p>
       </ClassroomAuthLayout>
     );
-  if (passStatus && passStatus.status !== "open") return <ClassPassClosed status={passStatus} />;
+  if (passStatus && passStatus.status !== "open") return <ClassPassClosed status={passStatus} partner={partner} />;
   const passLabel = passStatus?.status === "open" ? passStatus.label : "";
+  const passCloses = passStatus?.status === "open" ? passStatus.closesAt : undefined;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
@@ -87,8 +100,12 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
         </p>
         {classPass ? (
           <div className="mt-3 rounded-lg border border-border bg-bg/50 p-3 text-base leading-7 text-fg">
-            {passLabel ? <p className="font-semibold">{passLabel}</p> : null}
-            <p>{CLASS_PASS_NOTE}</p>
+            {partner ? (
+              passLabel ? <p className="font-semibold">{partnerPassLine(passLabel, passCloses)}</p> : null
+            ) : passLabel ? (
+              <p className="font-semibold">{passLabel}</p>
+            ) : null}
+            <p>{partner ? PARTNER_PASS_NOTE : CLASS_PASS_NOTE}</p>
           </div>
         ) : null}
       </div>
@@ -152,7 +169,7 @@ export function GateScreen({ onOpen, submit, classPass = false, checkPass }: Pro
           disabled={busy || !agreed}
         >
           {busy ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : null}
-          {busy ? (classPass ? "正在核對課程連結…" : "正在核對入場碼…") : "進入教室"}
+          {busy ? (classPass ? (partner ? "正在核對連結…" : "正在核對課程連結…") : "正在核對入場碼…") : "進入教室"}
           {!busy ? <ArrowRight aria-hidden="true" /> : null}
         </button>
         <p className="mt-3 text-pretty text-sm leading-6 text-muted">
@@ -188,18 +205,23 @@ function codeEntryHref(): string {
 
 /**
  * A class link that is closed (a QR from an earlier week) or not a class link: said at once, with one way on, the
- * entry code (2026-11-29). No agreement box and no submit: there is nothing to enter with.
+ * entry code (2026-11-29). No agreement box and no submit: there is nothing to enter with. A partner's link (2026-12-07)
+ * says the same without the teacher and the class day.
  */
-function ClassPassClosed({ status }: { status: Exclude<ClassPassStatus, { status: "open" }> }) {
+function ClassPassClosed({ status, partner }: { status: Exclude<ClassPassStatus, { status: "open" }>; partner: boolean }) {
+  const expired = status.status === "expired";
+  const title = expired
+    ? partner ? PARTNER_PASS_CLOSED_TITLE : CLASS_PASS_CLOSED_TITLE
+    : partner ? PARTNER_PASS_INVALID_TITLE : CLASS_PASS_INVALID_TITLE;
   return (
     <ClassroomAuthLayout>
-      <h1 className="text-2xl font-semibold tracking-tight text-fg">
-        {status.status === "expired" ? CLASS_PASS_CLOSED_TITLE : CLASS_PASS_INVALID_TITLE}
-      </h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-fg">{title}</h1>
       {status.status === "expired" ? (
-        <p className="mt-3 text-base leading-7 text-fg">{classPassClosedLine(status.label, status.closedAt)}</p>
+        <p className="mt-3 text-base leading-7 text-fg">
+          {partner ? partnerPassClosedLine(status.label, status.closedAt) : classPassClosedLine(status.label, status.closedAt)}
+        </p>
       ) : null}
-      <p className="mt-2 text-base leading-7 text-muted">{CLASS_PASS_NEXT}</p>
+      <p className="mt-2 text-base leading-7 text-muted">{partner ? PARTNER_PASS_NEXT : CLASS_PASS_NEXT}</p>
       <a href={codeEntryHref()} className="academy-button-primary mt-6 !min-h-12 w-full !text-base">
         {CLASS_PASS_USE_CODE}
         <ArrowRight aria-hidden="true" />

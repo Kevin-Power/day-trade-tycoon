@@ -3,13 +3,17 @@
 // 進入教室 stays off until the box is ticked, then opens the lobby (開始今天的練習) with the link gone from the address
 // bar. A closed pass says it is closed and offers 改用入場碼進入, which leads to the usual code entry. The plain
 // entry screen (no link) still asks for the code. Passes are created with scripts/hosting/class-pass.mjs.
-// 真波股研's one-tap entry (2026-12-06, docs/truewave-watchlist-2026-12-06.md): 真波's button on a class link,
-// /join/<pass>?from=truewave&watch=2330,3037,00878&openExternalBrowser=1, opens the classroom without the code and
-// brings the list to the lobby (「已收到真波清單 3 檔…」, the import notice after 開始今天的練習) with no from, watch or
-// openExternalBrowser left in the address bar; on a closed (or unknown) pass, 用入場碼進入 keeps the list through the
-// code, so the import still happens. The 真波 walks need the fixture market data (2330 and 3037, no 00878).
+// 真波股研's one-tap entry (2026-12-06/07, docs/truewave-watchlist-2026-12-06.md): a partner pass made the owner's way
+// (class-pass.mjs create --kind partner, closing 100 days ahead; its printed link has no query) with 真波's button query
+// appended, /join/<pass>?from=truewave&watch=2330,3037,00878&openExternalBrowser=1: the entry screen names the label and
+// when it closes (「真波股研會員專用連結，有效到 …」) and never the teacher or the class day, opens the classroom without
+// the code and brings the list to the lobby (「已收到真波清單 3 檔…」, the import notice after 開始今天的練習) with no from,
+// watch or openExternalBrowser left in the address bar. Closed, it says 「這個專用連結已經關閉」 (so does the gate API,
+// which never returns the token or its hash) and 用入場碼進入 keeps the list through the code, so the import still
+// happens. The 真波 walks need the fixture market data (2330 and 3037, no 00878).
 // Usage: node scripts/qa/desk-class-pass.mjs <label> <proxyPort>
 import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { closeClassPass, createClassPass } from "../hosting/class-pass.mjs";
@@ -28,9 +32,36 @@ const stamp = Date.now();
 const open = createClassPass(state.runtime, { id: `qa-open-${stamp}`, label: "QA 課程", until: new Date(stamp + 3_600_000).toISOString() });
 const closed = createClassPass(state.runtime, { id: `qa-closed-${stamp}`, label: "QA 課程", until: new Date(stamp + 3_600_000).toISOString() });
 closeClassPass(state.runtime, `qa-closed-${stamp}`);
-const truewave = createClassPass(state.runtime, { id: `qa-truewave-${stamp}`, label: "真波股研會員", until: new Date(stamp + 3_600_000).toISOString() });
-const truewaveClosed = createClassPass(state.runtime, { id: `qa-truewave-closed-${stamp}`, label: "真波股研會員", until: new Date(stamp + 3_600_000).toISOString() });
-closeClassPass(state.runtime, `qa-truewave-closed-${stamp}`);
+/** The owner's command, run as the owner would; the token is read back from the link it prints. */
+const script = fileURLToPath(new URL("../hosting/class-pass.mjs", import.meta.url));
+const partnerUntil = new Date(stamp + 100 * 86_400_000).toISOString();
+function createPartner(id) {
+  const printed = JSON.parse(execFileSync(process.execPath, [script, "create", "--runtime", state.runtime, "--id", id, "--kind", "partner",
+    "--label", "真波股研會員", "--until", partnerUntil, "--public-url", state.appBase], { encoding: "utf8" }));
+  const link = new URL(printed.link);
+  if (printed.kind !== "partner") fail(`${id}: create printed kind ${printed.kind}`);
+  if (link.search) fail(`${id}: the partner link carries a query (${link.search}); 真波's button appends its own`);
+  return { token: link.pathname.split("/").pop(), link: printed.link };
+}
+const truewave = createPartner(`qa-truewave-${stamp}`);
+const truewaveClosed = createPartner(`qa-truewave-closed-${stamp}`);
+execFileSync(process.execPath, [script, "close", "--runtime", state.runtime, "--id", `qa-truewave-closed-${stamp}`], { encoding: "utf8" });
+/** 「2027/03/01 00:00」 in Taipei, as the partner screens write a closing time. */
+const taipeiFull = (iso) => {
+  const t = new Date(Date.parse(iso) + 8 * 3_600_000);
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${t.getUTCFullYear()}/${pad(t.getUTCMonth() + 1)}/${pad(t.getUTCDate())} ${pad(t.getUTCHours())}:${pad(t.getUTCMinutes())}`;
+};
+/** Words of the teacher's class link that a partner's screen must never show. */
+const CLASS_WORDS = /講師|上課當天|課程連結|今天的 QR/;
+const PARTNER_NOTE = "這是專用連結，不用輸入入場碼。";
+const PARTNER_NEXT = "請改用教室入場碼，或向提供這個連結的單位詢問新的連結。";
+/** The page's own words (not the address): none of the class link's. */
+async function noClassWords(page, where) {
+  const words = await page.evaluate(() => document.body.innerText);
+  const found = words.match(/.{0,12}(講師|上課當天|課程連結|今天的 QR).{0,12}/);
+  if (CLASS_WORDS.test(words)) fail(`${where}: the partner screen says 「${found?.[0]}」`);
+}
 const TRUEWAVE_QUERY = "?from=truewave&watch=2330,3037,00878&openExternalBrowser=1";
 /** What the lobby says before the import: every code of the link counts (00878 is found missing only at the import). */
 const TRUEWAVE_PENDING = "已收到真波清單 3 檔，登入或開始練習後就會存進你的帳號";
@@ -98,9 +129,12 @@ for (const viewport of [{ name: "390", width: 390, height: 844 }, { name: "320",
     await wrong.screenshot({ path: `${out}${viewport.name}-invalid.png`, fullPage: true });
     const plainHref = await wrong.getByRole("link", { name: "用入場碼進入" }).getAttribute("href");
     if (plainHref !== "/") fail(`${viewport.name}: an unknown link without a 真波 list sends 用入場碼進入 to ${plainHref}`);
-    // The same screen from 真波's button keeps the list for after the code.
+    // The same screen from 真波's button: worded as a partner's link (its kind is unknown, the list says whose), and
+    // the list kept for after the code.
     await wrong.goto(`${state.appBase}/join/${"x".repeat(24)}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
-    await wrong.getByRole("heading", { name: "這個課程連結不正確" }).waitFor({ timeout: 20000 });
+    await wrong.getByRole("heading", { name: "這個專用連結不正確" }).waitFor({ timeout: 20000 })
+      .catch(() => fail(`${viewport.name}: an unknown 真波 link does not say 這個專用連結不正確`));
+    await noClassWords(wrong, `${viewport.name} unknown 真波 link`);
     const listHref = await wrong.getByRole("link", { name: "用入場碼進入" }).getAttribute("href");
     if (listHref !== "/?from=truewave&watch=2330,3037,00878") fail(`${viewport.name}: an unknown 真波 link sends 用入場碼進入 to ${listHref}`);
     await third.close();
@@ -153,10 +187,21 @@ const truewaveRows = [];
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   try {
-    await page.goto(`${state.appBase}/join/${truewave.token}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${truewave.link}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
     await page.getByRole("heading", { name: "進入交易教室" }).waitFor({ timeout: 20000 });
-    if (await page.getByLabel("教室入場碼", { exact: true }).count()) fail(`${where}: the 真波 class link asks for the code`);
-    if (!(await page.getByText("真波股研會員").first().isVisible().catch(() => false))) fail(`${where}: the link does not show its label`);
+    if (await page.getByLabel("教室入場碼", { exact: true }).count()) fail(`${where}: the 真波 partner link asks for the code`);
+    const line = `真波股研會員專用連結，有效到 ${taipeiFull(partnerUntil)}`;
+    if (!(await page.getByText(line, { exact: true }).isVisible().catch(() => false))) fail(`${where}: the link does not say 「${line}」`);
+    if (!(await page.getByText(PARTNER_NOTE, { exact: true }).isVisible().catch(() => false))) fail(`${where}: no 「${PARTNER_NOTE}」`);
+    await noClassWords(page, where);
+    const look = await page.evaluate(async (pass) => {
+      const response = await fetch("/api/gate?check=pass", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass, check: true }) });
+      return response.text();
+    }, truewave.token);
+    if (look.includes(truewave.token)) fail(`${where}: the check answer holds the token`);
+    const answer = JSON.parse(look);
+    if (answer.kind !== "partner" || answer.label !== "真波股研會員" || answer.status !== "open") fail(`${where}: the check answers ${look}`);
+    if (Object.keys(answer).some((key) => !["status", "label", "kind", "closesAt"].includes(key))) fail(`${where}: the check answers more than it should (${look})`);
     await page.screenshot({ path: `${out}${where}-join.png`, fullPage: true });
     await page.getByRole("checkbox").check();
     await page.getByRole("button", { name: "進入教室" }).click();
@@ -184,8 +229,20 @@ const truewaveRows = [];
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
   const page = await context.newPage();
   try {
-    await page.goto(`${state.appBase}/join/${truewaveClosed.token}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
-    await page.getByRole("heading", { name: "這個課程連結已經關閉" }).waitFor({ timeout: 20000 });
+    await page.goto(`${truewaveClosed.link}${TRUEWAVE_QUERY}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("heading", { name: "這個專用連結已經關閉" }).waitFor({ timeout: 20000 });
+    if (!(await page.getByText(/^真波股研會員專用連結在 \d{4}\/\d{2}\/\d{2} \d{2}:\d{2} 關閉。$/).isVisible().catch(() => false)))
+      fail(`${where}: the closed link does not name the label and when it closed`);
+    if (!(await page.getByText(PARTNER_NEXT, { exact: true }).isVisible().catch(() => false))) fail(`${where}: no 「${PARTNER_NEXT}」`);
+    await noClassWords(page, where);
+    // Entering with the closed link (what the form does when the look could not tell) is worded the same way.
+    const entry = await page.evaluate(async (pass) => {
+      const response = await fetch("/api/gate", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pass }) });
+      return { status: response.status, text: await response.text() };
+    }, truewaveClosed.token);
+    const refused = JSON.parse(entry.text);
+    if (entry.status !== 401 || refused.reason !== `這個專用連結已經關閉。${PARTNER_NEXT}`) fail(`${where}: entering with the closed link answers ${entry.status} ${entry.text}`);
+    if (entry.text.includes(truewaveClosed.token)) fail(`${where}: the refusal holds the token`);
     const useCode = page.getByRole("link", { name: "用入場碼進入" });
     const href = await useCode.getAttribute("href");
     if (href !== "/?from=truewave&watch=2330,3037,00878") fail(`${where}: 用入場碼進入 goes to ${href}`);
