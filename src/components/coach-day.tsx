@@ -4,6 +4,7 @@ import {
   coachDayText,
   daysBetween,
   pnlText,
+  pnlTone,
   percentText,
   taipeiClock,
   COACH_GUEST_RETENTION_DAYS,
@@ -27,7 +28,6 @@ export type CoachHistoryState = {
   reload: () => void;
 };
 
-const pnlTone = (pnl: number) => (pnl > 0 ? "text-up" : pnl < 0 ? "text-down" : "text-muted");
 
 /** A thin bar: `part` of `whole`. */
 export function Bar({ part, whole }: { part: number; whole: number }) {
@@ -103,7 +103,7 @@ function DayPicker({
   );
 }
 
-function SectionHead({
+export function SectionHead({
   title,
   id,
   day,
@@ -136,7 +136,7 @@ function SectionHead({
   );
 }
 
-function DayStatus({ day, today, state }: { day: string; today: string; state: CoachDayState }) {
+export function DayStatus({ day, today, state }: { day: string; today: string; state: CoachDayState }) {
   return (
     <>
       {state.failure && <p className="mt-3 text-base text-warn">{coachFailureText(state.failure)}</p>}
@@ -150,7 +150,7 @@ function DayStatus({ day, today, state }: { day: string; today: string; state: C
 
 // ── 全班成績 ────────────────────────────────────────────────────────────────────────────────────────────────────
 
-type DayProps = {
+export type DayProps = {
   day: string;
   today: string;
   days: CoachDayState;

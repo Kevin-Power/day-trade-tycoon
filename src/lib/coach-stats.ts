@@ -6,7 +6,10 @@ import { PLAN_TEMPLATES } from "./plan-templates.ts";
 import { planTemplateOf } from "./review-quick.ts";
 
 export type CoachOrder = { id: string; auto: "takeProfit" | "stopLoss" | null; sellAll: boolean };
-export type CoachFill = { id: string; code: string; side: "buy" | "sell" };
+/** A fill; `id` is its order's id (an order may fill in parts). Fee and tax in 元, as the engine charged them. */
+export type CoachFill = { id: string; code: string; side: "buy" | "sell"; shares: number; price: number; fee: number; tax: number };
+/** The plan's 自動出場 (停利／停損 in ticks); null when the round had it off. */
+export type CoachExitPlan = { takeProfitTicks: number; stopLossTicks: number };
 
 /** One practice round (a `morning_sessions` row) as the coach pages need it. */
 export type CoachRun = {
@@ -35,6 +38,9 @@ export type CoachRun = {
   reflection: string;
   orders: readonly CoachOrder[];
   fills: readonly CoachFill[];
+  /** 部位風險 (2026-12-04): the plan's 自動出場 and the stocks still held at the round's last save. */
+  exit: CoachExitPlan | null;
+  open: readonly { code: string; shares: number }[];
 };
 
 /** 正在練習: a round saved in the last two minutes (the replay saves every few seconds while it plays). */

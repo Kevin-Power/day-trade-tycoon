@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { clearCoachCaches, coachDayAllowed, coachHistory, coachLive, mergePastDays, readHistoryFile } from "./coach-data.server.ts";
+import { clearCoachCaches, coachDay, coachDayAllowed, coachHistory, coachLive, coachStudents, mergePastDays, readHistoryFile } from "./coach-data.server.ts";
 import { pastDaySummary, type CoachPastDay } from "./coach-stats.ts";
 import type { Sql } from "./db.ts";
 
@@ -74,5 +74,63 @@ test("history counts, keeps and lists class days; the live count reads only toda
   assert.equal(live.lesson, null, "no market data: no 上課行情");
   assert.deepEqual(live.counts, { active: 0, people: 0, rounds: 0, played: 0, ordered: 0, filled: 0, reached: 0, reviewed: 0, up: 0, down: 0 });
   assert.ok(sql.queries.every((text) => /FROM morning_sessions/.test(text)));
+  clearCoachCaches();
+});
+
+/** One account's round as `morning_sessions` gives it: 10 張 8046 at 810, out by the 停損 at 800. */
+function accountRow(created: string): Record<string, unknown> {
+  const ms = Date.parse(created);
+  return {
+    id: "11111111-1111-1111-1111-111111111111",
+    user_id: "user-1",
+    lesson_id: "fubon-20261201-am",
+    completed: true,
+    created_ms: ms,
+    updated_ms: ms + 20 * 60_000,
+    guest: false,
+    name: "小安",
+    cursor: 90,
+    equity: 10_000_000 - 125_766,
+    starting: 10_000_000,
+    abandoned: false,
+    focus_code: "8046",
+    entry: null,
+    stop: null,
+    reflected: true,
+    reflection: null,
+    orders: [{ id: "b1" }, { id: "s1", auto: "stopLoss" }],
+    fills: [
+      { id: "b1", code: "8046", side: "buy", shares: 10_000, price: 810, fee: 6_926, tax: 0 },
+      { id: "s1", code: "8046", side: "sell", shares: 10_000, price: 800, fee: 6_840, tax: 12_000 },
+    ],
+    exit: { takeProfitTicks: 0, stopLossTicks: 10 },
+    positions: [{ code: "8046", shares: 0, averageCost: 0 }],
+  };
+}
+
+test("出席紀錄 reads accounts only and lays out each one's days; a day's page carries its 部位風險", async () => {
+  clearCoachCaches();
+  const sql = fakeSql([accountRow("2026-12-01T20:00:00+08:00")]);
+  const now = Date.parse("2026-12-04T21:00:00+08:00");
+  const view = await coachStudents({ sql, config: {}, now, dir: "", historyFile: null });
+  assert.equal(view.ok, true);
+  assert.equal(view.today, "2026-12-04");
+  assert.deepEqual(view.classes, [], "one person is not a class");
+  assert.equal(view.students.length, 1);
+  const [student] = view.students;
+  assert.equal(student.name, "小安");
+  assert.deepEqual(student.practice, ["2026-12-01"]);
+  assert.equal(student.days[0].level, "high");
+  assert.equal(student.days[0].worst, -125_766);
+  assert.equal(student.days[0].stop, -125_766);
+  assert.ok(!JSON.stringify(view).includes("user-1"), "no user id goes out");
+  assert.ok(sql.queries.some((text) => /AND NOT u\."isAnonymous"/.test(text)), "the 出席紀錄 query leaves guests out in SQL");
+  assert.ok(sql.queries.filter((text) => /AND NOT u\."isAnonymous"/.test(text)).length === 1, "only that query does");
+
+  const day = await coachDay({ sql, config: {}, now, dir: "" }, "2026-12-01");
+  assert.equal(day.risk.summary.people, 1);
+  assert.equal(day.risk.lines[0].name, "小安");
+  assert.equal(day.risk.lines[0].level, "high");
+  assert.deepEqual(day.risk.summary.orderSizes.map((size) => size.count), [0, 0, 1, 0]);
   clearCoachCaches();
 });

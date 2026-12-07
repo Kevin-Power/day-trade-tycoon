@@ -4,7 +4,7 @@
 // Rounds started under a partner's link (2026-12-07, `via: "partner"`, 真波股研's members) are left out here too, so
 // no coach view (live, day, history, and whatever else reads this) ever shows them: privacy by default.
 import type { Sql } from "./db.ts";
-import { coachLessonDate, type CoachFill, type CoachOrder, type CoachRun } from "./coach-stats.ts";
+import { coachLessonDate, type CoachExitPlan, type CoachFill, type CoachOrder, type CoachRun } from "./coach-stats.ts";
 
 export type CoachStaffConfig = { teacherIds?: string; teacherEmails?: string };
 
@@ -16,6 +16,8 @@ export type CoachRunQuery = {
   savedSince?: number;
   /** With the plan's 進場/停損 and the 復盤 text (學生復盤); without, only whether a 復盤 was written. */
   withText?: boolean;
+  /** Accounts only, no guests (出席紀錄: a guest cannot be told apart from one week to the next). */
+  accountsOnly?: boolean;
 };
 
 type Row = {
@@ -38,6 +40,8 @@ type Row = {
   reflection: string | null;
   orders: unknown;
   fills: unknown;
+  exit: unknown;
+  positions: unknown;
 };
 
 const list = (value: string | undefined, lower = false) =>
@@ -67,6 +71,23 @@ const number = (value: unknown, fallback = 0): number => {
 
 const text = (value: string | null, max: number): string => (value ?? "").slice(0, max);
 
+/** The plan's 自動出場 as stored, or null (off, or a round from before it existed). */
+function exitOf(value: unknown): CoachExitPlan | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value);
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const exit = parsed as Record<string, unknown>;
+  const takeProfitTicks = number(exit.takeProfitTicks, NaN);
+  const stopLossTicks = number(exit.stopLossTicks, NaN);
+  return Number.isFinite(takeProfitTicks) && Number.isFinite(stopLossTicks) ? { takeProfitTicks, stopLossTicks } : null;
+}
+
 /** The rounds of a time range, staff left out; oldest first. */
 export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: CoachStaffConfig): Promise<CoachRun[]> {
   const withText = query.withText === true;
@@ -83,13 +104,15 @@ export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: Coac
         ${withText ? `s.state_json->'plan'->>'stop'` : "NULL"} AS stop,
         COALESCE(btrim(s.state_json->>'reflection'), '') <> '' AS reflected,
         ${withText ? `s.state_json->>'reflection'` : "NULL"} AS reflection,
-        s.state_json->'orders' AS orders, s.state_json->'fills' AS fills
+        s.state_json->'orders' AS orders, s.state_json->'fills' AS fills,
+        s.state_json->'plan'->'exit' AS exit, s.state_json->'positions' AS positions
       FROM morning_sessions s
       JOIN "user" u ON u.id = s.user_id
       LEFT JOIN classroom_profiles p ON p.user_id = s.user_id
       WHERE ((s.created_at >= $1::timestamptz AND s.created_at < $2::timestamptz)
           OR ($3::timestamptz IS NOT NULL AND s.updated_at >= $3::timestamptz))
         AND s.state_json->>'via' IS DISTINCT FROM 'partner'
+        ${query.accountsOnly ? `AND NOT u."isAnonymous"` : ""}
         AND (u."isAnonymous" OR NOT (
           COALESCE(p.role = 'teacher', FALSE)
           OR u.id = ANY($4::text[])
@@ -136,8 +159,16 @@ export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: Coac
           id: String(fill.id ?? ""),
           code: String(fill.code ?? ""),
           side: fill.side === "sell" ? "sell" : "buy",
+          shares: Math.max(0, number(fill.shares)),
+          price: Math.max(0, number(fill.price)),
+          fee: Math.max(0, number(fill.fee)),
+          tax: Math.max(0, number(fill.tax)),
         }),
       ),
+      exit: exitOf(row.exit),
+      open: records(row.positions)
+        .map((position) => ({ code: String(position.code ?? ""), shares: Math.max(0, number(position.shares)) }))
+        .filter((position) => position.code !== "" && position.shares > 0),
     };
   });
 }
