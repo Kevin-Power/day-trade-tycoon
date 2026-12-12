@@ -2,7 +2,7 @@
 // 「這平台就是不斷讓學生越來越厲害，透過我們抓到他步驟，讓他知道我們一直在幫助他們」). Pure, like coach-stats.ts:
 // rounds in, totals, names and notes out; `person` never leaves the server. Guests cannot be followed from one week
 // to the next (a new 「訪客 N 號」 each time, deleted after 30 days), so 出席紀錄 lists accounts only.
-import { exitMoney } from "./morning-exit.ts";
+import { exitMoney, STOP_LOSS_TICK_CHOICES } from "./morning-exit.ts";
 import { LOT_SHARES } from "./market/ticks.ts";
 import {
   bestRounds,
@@ -388,11 +388,23 @@ export function studentNotes(student: Omit<CoachStudent, "notes" | "message">): 
           `（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%${was}）` +
           (latest.cover ? `，要停利約 ${latest.cover} 次才補得回來` : ""),
       });
-    else if (sized && latest.stop !== null)
-      notes.push({
-        tone: "watch",
-        text: `${when} 停損一次約賠 ${moneyWords(latest.stop)}（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%${was}），張數可以再少一點`,
-      });
+    else if (sized && latest.stop !== null) {
+      // 2026-12-10 (the 12/8 class): 1 張 of a 1,060 元 stock at 停損 10 檔 is 偏大 by itself, so 「張數可以再少一點」
+      // cannot help. When even 1 張 is 偏大, say a cheaper stock, or fewer 停損 檔 unless already at the fewest.
+      const pct = `（本金的 ${(latest.stopPct ?? 0).toFixed(1)}%${was}）`;
+      const lots = latest.peak.lots;
+      const ticks = latest.stopTicks;
+      const fewerTicks =
+        ticks === null ? "，或把停損檔數設少一點" : ticks > STOP_LOSS_TICK_CHOICES[0] ? `，或把停損從 ${ticks} 檔設少一點` : "";
+      const instead = `可以選便宜一點的股票${fewerTicks}`;
+      const text =
+        lots <= 1
+          ? `${when} 只買 1 張 ${stockText(latest.peak)}，停損一次就約賠 ${moneyWords(latest.stop)}${pct}，${instead}`
+          : (latest.stopPct ?? 0) / lots >= RISK_WATCH_PCT
+            ? `${when} 停損一次約賠 ${moneyWords(latest.stop)}${pct}，只買 1 張也約賠 ${moneyWords(latest.stop / lots)}，${instead}`
+            : `${when} 停損一次約賠 ${moneyWords(latest.stop)}${pct}，張數可以再少一點`;
+      notes.push({ tone: "watch", text });
+    }
     else if (latest.stop !== null && latest.level === "ok")
       notes.push({
         tone: "good",

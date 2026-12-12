@@ -313,6 +313,33 @@ test("a jump to a big position is one sentence, with the day before in it", () =
   assert.ok(watch.some((text) => /^12\/1 停損一次約賠 [\d.]+ 萬元（本金的 0\.\d%，11\/30 是 [\d,]+ 元），張數可以再少一點$/.test(text)), watch.join("\n"));
 });
 
+// 2026-12-10 (the 12/8 class): 1 張 2308 at 1,060 with 停損 10 檔 is 偏大 on its own, and the note said 「張數可以再少一點」.
+// Fewer 張 cannot help there: a cheaper stock or fewer 停損 檔 can.
+test("偏大 at 1 張 (or when even 1 張 would be): a cheaper stock or fewer 停損 檔, not fewer 張", () => {
+  const notesOf = (fills: CoachFill[], exit: CoachRun["exit"] = { takeProfitTicks: 0, stopLossTicks: 10 }) =>
+    attendance([run("c", "2026-12-08", { name: "小美", focusCode: fills[0].code, fills, exit })], [{ date: "2026-12-08", people: 27 }], "2026-12-10", NOW)
+      .students[0].notes.filter((note) => note.tone === "watch")
+      .map((note) => note.text);
+
+  const one = notesOf([fill("b1", "2308", "buy", 1, 1060), fill("s1", "2308", "sell", 1, 1065)]);
+  assert.ok(
+    one.some((text) => /^12\/8 只買 1 張 2308，停損一次就約賠 5\.\d 萬元（本金的 0\.5%），可以選便宜一點的股票，或把停損從 10 檔設少一點$/.test(text)),
+    one.join("\n"),
+  );
+  assert.ok(!one.some((text) => text.includes("張數可以再少一點")), one.join("\n"));
+
+  // 2 張 of a 1,500 元 stock with 停損 6 檔: 1 張 alone would still be 偏大.
+  const two = notesOf([fill("b1", "2308", "buy", 2, 1500), fill("s1", "2308", "sell", 2, 1505)], { takeProfitTicks: 0, stopLossTicks: 6 });
+  assert.ok(
+    two.some((text) => /^12\/8 停損一次約賠 [\d.]+ 萬元（本金的 0\.\d%），只買 1 張也約賠 [\d.]+ 萬元，可以選便宜一點的股票，或把停損從 6 檔設少一點$/.test(text)),
+    two.join("\n"),
+  );
+
+  // Already at the fewest 檔 the plan offers (3): only the cheaper stock is left to say.
+  const fewest = notesOf([fill("b1", "5274", "buy", 1, 5000), fill("s1", "5274", "sell", 1, 5010)], { takeProfitTicks: 0, stopLossTicks: 3 });
+  assert.ok(fewest.some((text) => /^12\/8 只買 1 張 5274，停損一次就約賠 [\d.]+ 萬元（本金的 0\.\d%），可以選便宜一點的股票$/.test(text)), fewest.join("\n"));
+});
+
 test("words: dates, money, an empty message", () => {
   assert.equal(shortDate("2026-12-01"), "12/1");
   assert.equal(moneyWords(-125_766), "12.6 萬元");
