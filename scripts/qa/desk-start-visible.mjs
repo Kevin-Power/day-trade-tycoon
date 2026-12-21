@@ -372,9 +372,11 @@ async function owner(action) {
   }
 }
 
+// Everyone at once (2026-12-22; one after another took ten minutes): each has a browser context of their own, and the
+// class day, a setting they share, comes only after all of them are done.
 const people = [];
 // A guest and a plain student, on the newest day.
-{
+async function plainGuest() {
   const context = await phoneContext();
   const page = await context.newPage();
   await gate(page);
@@ -383,7 +385,7 @@ const people = [];
   await measure(page, "guest", { guest: true });
   people.push({ who: "guest", context, page, guest: true });
 }
-{
+async function plainStudent() {
   const context = await phoneContext();
   const page = await context.newPage();
   await gate(page);
@@ -392,7 +394,7 @@ const people = [];
   people.push({ who: "student", context, page, guest: false });
 }
 // 真波 lists: a guest who came by the link, and a member who signed up after it; 10/22 counts, 10/21 not yet.
-{
+async function truewaveGuest() {
   const context = await phoneContext();
   const page = await context.newPage();
   await gate(page, LINK);
@@ -404,7 +406,7 @@ const people = [];
   await measure(page, "tw-guest-notdue", { guest: true, date: "2026-10-21" });
   await context.close();
 }
-{
+async function truewaveMember() {
   const context = await phoneContext();
   const page = await context.newPage();
   await gate(page, LINK);
@@ -417,10 +419,12 @@ const people = [];
   if (!(await page.locator(".td-picker-truewave-short").count())) fail("tw-member: no short 真波 line on 10/21");
   await context.close();
 }
+await Promise.all([plainGuest(), plainStudent(), truewaveGuest(), truewaveMember()]);
+people.sort((a, b) => a.who.localeCompare(b.who));
 // A class day: the teacher's 主角股 set on the owner's /teacher, then the same guest and student.
 const classSetting = await owner("set").catch((error) => (fail(`class day: not set (${error.message.split("\n")[0]})`), null));
 if (classSetting) {
-  for (const person of people) await measure(person.page, `class-${person.who}`, { guest: person.guest, classDay: true });
+  await Promise.all(people.map((person) => measure(person.page, `class-${person.who}`, { guest: person.guest, classDay: true })));
   await owner("clear").catch((error) => fail(`class day: not cleared (${error.message.split("\n")[0]})`));
 }
 // Tablet and desktop (no dock): the start block is a plain block there, never pinned, and with --baseline the button
@@ -476,6 +480,7 @@ for (const person of people)
 for (const person of people) await person.context.close().catch(() => {});
 await browser.close();
 
+rows.sort((a, b) => a.who.localeCompare(b.who));
 writeFileSync(`${out}start-visible.json`, JSON.stringify({ classSetting, baseline: baselineLabel, rows, wide, notes, failures }, null, 1));
 console.table(
   rows.map((row) => ({

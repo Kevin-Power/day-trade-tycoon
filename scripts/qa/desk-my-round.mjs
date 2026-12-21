@@ -141,13 +141,15 @@ async function walk(browser, item) {
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}${item.name}-3-third-plan.png` });
     // The tip must not push the start button off a phone's screen or under the tab bar (2026-12-06, 開始按鈕).
-    if (item.width < 800) {
+    for (const [width, height] of item.width < 800 ? [[item.width, item.height], [375, 548], [390, 664], [320, 640]] : []) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(400);
       const place = await page.evaluate(() => {
         const start = [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "用這個計畫開始" && button.getBoundingClientRect().height > 0);
         const dock = document.querySelector('nav[aria-label="主要分頁"]');
         return { bottom: start?.getBoundingClientRect().bottom ?? Infinity, top: start?.getBoundingClientRect().top ?? -1, floor: dock?.getBoundingClientRect().top ?? innerHeight };
       });
-      if (place.top < 0 || place.bottom > place.floor + 1) fail(`with the tip, the start button is not on the first screen (${Math.round(place.top)}–${Math.round(place.bottom)}, bar at ${Math.round(place.floor)})`);
+      if (place.top < 0 || place.bottom > place.floor + 1) fail(`${width}x${height}: with the tip, the start button is not on the first screen (${Math.round(place.top)}–${Math.round(place.bottom)}, bar at ${Math.round(place.floor)})`);
     }
   } catch (error) {
     fail(`flow stopped: ${error.message.split("\n")[0]}`);
