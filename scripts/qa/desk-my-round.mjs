@@ -159,7 +159,11 @@ async function walk(browser, item) {
 }
 
 const browser = await chromium.launch().catch(() => chromium.launch({ channel: "chrome" }));
-await Promise.all(cases.map((item) => walk(browser, item)));
+// The gate checks at most four codes at the same moment and refuses the fifth, so the five come in a little apart.
+await Promise.all(cases.map(async (item, index) => {
+  await new Promise((resolve) => setTimeout(resolve, index * 1200));
+  await walk(browser, item);
+}));
 await browser.close();
 if (failures.length) {
   console.log("FAILURES:\n" + failures.join("\n"));
