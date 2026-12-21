@@ -200,6 +200,77 @@ test("finishing still celebrates when an older record is unreadable", () => with
   });
 }));
 
+// ── 2026-12-22: 和上一局比 ──────────────────────────────────────────────────────────────────────────────────────────
+
+/** An ended round as saved: `lots` 張 at 810 sold by the 停損 at 800 (10 張 is the 12/1 class's worst round). */
+async function endedRound(classroom: Classroom, user: string, at: string, lots: number, extra: Record<string, unknown> = {}, lesson = OTHER) {
+  const shares = lots * 1000;
+  const id = randomUUID();
+  const state = {
+    id, lessonId: lesson, cursor: 60, startingCash: 10_000_000, equity: 10_000_000 - lots * 12_577, completed: true, codes: ["2330"], positions: [],
+    plan: { focusCode: "2330", exit: { takeProfitTicks: 0, stopLossTicks: 10 } }, reflection: "下次少買一點。",
+    orders: [{ id: "b", code: "2330" }, { id: "s", code: "2330", auto: "stopLoss" }],
+    fills: [
+      { id: "b", code: "2330", side: "buy", shares, price: 810, fee: Math.floor(810 * shares * 0.000855), tax: 0 },
+      { id: "s", code: "2330", side: "sell", shares, price: 800, fee: Math.floor(800 * shares * 0.000855), tax: 800 * shares * 0.0015 },
+    ],
+    ...extra,
+  };
+  await classroom.db.query(`INSERT INTO morning_sessions(id,user_id,lesson_id,state_json,completed,created_at)
+    VALUES($1,$2,$3,$4::jsonb,TRUE,$5::timestamptz)`, [id, user, lesson, JSON.stringify(state), at]);
+  return id;
+}
+
+test("the learner sees their own latest round against the one before, never anyone else's", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    const { read } = tools(classroom, dir);
+    assert.equal((await read("alice", null)).mine ?? null, null, "no round yet");
+    await endedRound(classroom, "alice", "2026-10-28T12:00:00Z", 10, { abandoned: true, reflection: "" });
+    const latest = await endedRound(classroom, "alice", "2026-10-28T12:30:00Z", 2);
+    await endedRound(classroom, "bob", "2026-10-28T13:00:00Z", 1);
+    const mine = (await read("alice", null)).mine!;
+    assert.equal(mine.id, latest);
+    assert.deepEqual(mine.good, ["停損一次會賠的錢，從上一局的 12.6 萬元降到 2.5 萬元", "這局有寫復盤，上一局沒有"]);
+    assert.deepEqual([mine.rows[0].before, mine.rows[0].last], ["12.6 萬元", "2.5 萬元"]);
+    const other = (await read("bob", null)).mine!;
+    assert.deepEqual(other.rows, [], "bob has one round, and alice's are not counted in");
+    assert.doesNotMatch(JSON.stringify([mine, other]), /alice|bob/);
+  });
+}));
+
+test("和上一局比 comes with the finished round and the next plan, and stays away while a round is played", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    const { read, act } = tools(classroom, dir);
+    await endedRound(classroom, "member", "2026-10-28T12:00:00Z", 10);
+    const run = (await act(guestStart(), 0, "member")).state!;
+    assert.equal((await read("member")).mine ?? null, null, "a round is being played");
+    const finish = { action: "finish", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, reflection: "條件沒到。" };
+    const done = await act(finish, 100, "member");
+    assert.equal(done.mine!.id, run.id);
+    assert.equal(done.mine!.next.why, "沒有成交");
+    assert.equal(done.mine!.rows[0].before, "12.6 萬元");
+    const reopened = await read("member");
+    assert.equal(reopened.state!.id, run.id);
+    assert.deepEqual(reopened.mine, done.mine, "the same card when the page is opened again");
+  });
+}));
+
+test("an old round that cannot be read is skipped, and never stops a finish", () => withMarket(async (dir) => {
+  await twoDays(dir);
+  await withClassroom(async (classroom) => {
+    const { act } = tools(classroom, dir);
+    await classroom.db.query(`INSERT INTO morning_sessions(id,user_id,lesson_id,state_json,completed,created_at)
+      VALUES($1,'member',$2,'{"plan":"broken","reflection":7,"orders":"x","fills":{"a":1},"positions":3}'::jsonb,TRUE,'2026-10-01T01:00:00Z')`, [randomUUID(), OTHER]);
+    const run = (await act(guestStart(), 0, "member")).state!;
+    const done = await act({ action: "finish", requestId: randomUUID(), id: run.id, expectedRevision: run.revision, reflection: "照計畫。" }, 100, "member");
+    assert.equal(done.state!.completed, true);
+    assert.equal(done.mine!.id, run.id);
+    assert.deepEqual(done.mine!.rows, []);
+  });
+}));
+
 // ── 2026-12-06: the 真波股研 watch list as the default from the lesson after it arrived ────────────────────────────
 
 /** 10/27 14:02 Taipei: the list counts from the 10/28 lesson on. */

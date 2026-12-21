@@ -88,15 +88,55 @@ function exitOf(value: unknown): CoachExitPlan | null {
   return Number.isFinite(takeProfitTicks) && Number.isFinite(stopLossTicks) ? { takeProfitTicks, stopLossTicks } : null;
 }
 
-/** The rounds of a time range, staff left out; oldest first. */
-export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: CoachStaffConfig): Promise<CoachRun[]> {
-  const withText = query.withText === true;
-  const rows = await sql.query<Row>(
-    `SELECT s.id::text AS id, s.user_id, s.lesson_id, s.completed,
+function roundOf(row: Row): CoachRun {
+  const starting = number(row.starting);
+  return {
+    id: row.id,
+    person: row.user_id,
+    guest: row.guest === true,
+    name: row.guest ? "" : text(row.name, 80),
+    createdAt: number(row.created_ms),
+    updatedAt: number(row.updated_ms),
+    lessonDate: coachLessonDate(row.lesson_id),
+    cursor: number(row.cursor),
+    completed: row.completed === true,
+    abandoned: row.abandoned === true,
+    startingCash: starting,
+    equity: number(row.equity, starting),
+    focusCode: /^\d{4,6}[A-Z]?$/.test(row.focus_code ?? "") ? (row.focus_code as string) : "",
+    entry: text(row.entry, 600),
+    stop: text(row.stop, 600),
+    reflected: row.reflected === true,
+    reflection: text(row.reflection, 2000),
+    orders: records(row.orders).map(
+      (order): CoachOrder => ({
+        id: String(order.id ?? ""),
+        auto: order.auto === "takeProfit" || order.auto === "stopLoss" ? order.auto : null,
+        sellAll: order.sellAll === true,
+      }),
+    ),
+    fills: records(row.fills).map(
+      (fill): CoachFill => ({
+        id: String(fill.id ?? ""),
+        code: String(fill.code ?? ""),
+        side: fill.side === "sell" ? "sell" : "buy",
+        shares: Math.max(0, number(fill.shares)),
+        price: Math.max(0, number(fill.price)),
+        fee: Math.max(0, number(fill.fee)),
+        tax: Math.max(0, number(fill.tax)),
+      }),
+    ),
+    exit: exitOf(row.exit),
+    open: records(row.positions)
+      .map((position) => ({ code: String(position.code ?? ""), shares: Math.max(0, number(position.shares)) }))
+      .filter((position) => position.code !== "" && position.shares > 0),
+  };
+}
+
+/** What a round is counted from, whoever asks; the plan's and the 復盤's words only when they are shown. */
+const roundColumns = (withText: boolean) => `s.id::text AS id, s.user_id, s.lesson_id, s.completed,
         (EXTRACT(EPOCH FROM s.created_at) * 1000)::float8 AS created_ms,
         (EXTRACT(EPOCH FROM s.updated_at) * 1000)::float8 AS updated_ms,
-        u."isAnonymous" AS guest,
-        CASE WHEN u."isAnonymous" THEN '' ELSE COALESCE(NULLIF(btrim(p.display_name), ''), u.name, '') END AS name,
         s.state_json->'cursor' AS cursor, s.state_json->'equity' AS equity, s.state_json->'startingCash' AS starting,
         COALESCE(s.state_json->>'abandoned' = 'true', FALSE) AS abandoned,
         s.state_json->'plan'->>'focusCode' AS focus_code,
@@ -105,7 +145,30 @@ export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: Coac
         COALESCE(btrim(s.state_json->>'reflection'), '') <> '' AS reflected,
         ${withText ? `s.state_json->>'reflection'` : "NULL"} AS reflection,
         s.state_json->'orders' AS orders, s.state_json->'fills' AS fills,
-        s.state_json->'plan'->'exit' AS exit, s.state_json->'positions' AS positions
+        s.state_json->'plan'->'exit' AS exit, s.state_json->'positions' AS positions`;
+
+/**
+ * One learner's own latest ended rounds of daily lessons, newest first, for 和上一局比 (my-rounds.ts): theirs only,
+ * without names, and a partner member's too, since nobody but the learner is shown them.
+ */
+export async function loadOwnRounds(sql: Sql, userId: string, limit: number): Promise<CoachRun[]> {
+  const rows = await sql.query<Row>(
+    `SELECT ${roundColumns(false)}, FALSE AS guest, NULL AS name
+      FROM morning_sessions s
+      WHERE s.user_id = $1 AND s.completed AND s.lesson_id LIKE 'fubon-%'
+      ORDER BY s.created_at DESC, s.id DESC LIMIT $2`,
+    [userId, limit],
+  );
+  return rows.map(roundOf);
+}
+
+/** The rounds of a time range, staff left out; oldest first. */
+export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: CoachStaffConfig): Promise<CoachRun[]> {
+  const withText = query.withText === true;
+  const rows = await sql.query<Row>(
+    `SELECT ${roundColumns(withText)},
+        u."isAnonymous" AS guest,
+        CASE WHEN u."isAnonymous" THEN '' ELSE COALESCE(NULLIF(btrim(p.display_name), ''), u.name, '') END AS name
       FROM morning_sessions s
       JOIN "user" u ON u.id = s.user_id
       LEFT JOIN classroom_profiles p ON p.user_id = s.user_id
@@ -127,48 +190,5 @@ export async function loadCoachRuns(sql: Sql, query: CoachRunQuery, config: Coac
       list(config.teacherEmails, true),
     ],
   );
-  return rows.map((row): CoachRun => {
-    const starting = number(row.starting);
-    return {
-      id: row.id,
-      person: row.user_id,
-      guest: row.guest === true,
-      name: row.guest ? "" : text(row.name, 80),
-      createdAt: number(row.created_ms),
-      updatedAt: number(row.updated_ms),
-      lessonDate: coachLessonDate(row.lesson_id),
-      cursor: number(row.cursor),
-      completed: row.completed === true,
-      abandoned: row.abandoned === true,
-      startingCash: starting,
-      equity: number(row.equity, starting),
-      focusCode: /^\d{4,6}[A-Z]?$/.test(row.focus_code ?? "") ? (row.focus_code as string) : "",
-      entry: text(row.entry, 600),
-      stop: text(row.stop, 600),
-      reflected: row.reflected === true,
-      reflection: text(row.reflection, 2000),
-      orders: records(row.orders).map(
-        (order): CoachOrder => ({
-          id: String(order.id ?? ""),
-          auto: order.auto === "takeProfit" || order.auto === "stopLoss" ? order.auto : null,
-          sellAll: order.sellAll === true,
-        }),
-      ),
-      fills: records(row.fills).map(
-        (fill): CoachFill => ({
-          id: String(fill.id ?? ""),
-          code: String(fill.code ?? ""),
-          side: fill.side === "sell" ? "sell" : "buy",
-          shares: Math.max(0, number(fill.shares)),
-          price: Math.max(0, number(fill.price)),
-          fee: Math.max(0, number(fill.fee)),
-          tax: Math.max(0, number(fill.tax)),
-        }),
-      ),
-      exit: exitOf(row.exit),
-      open: records(row.positions)
-        .map((position) => ({ code: String(position.code ?? ""), shares: Math.max(0, number(position.shares)) }))
-        .filter((position) => position.code !== "" && position.shares > 0),
-    };
-  });
+  return rows.map(roundOf);
 }

@@ -59,6 +59,7 @@ import { openingRevealDelay } from "@/lib/opening-reveal";
 import { useDisplayPreferences } from "@/lib/display-preferences";
 import { unlockChime } from "@/lib/celebration-sound";
 import { DisciplineCelebration } from "@/components/discipline-celebration";
+import { MyRoundCard, MyRoundTip } from "@/components/my-round-card";
 import type { Celebration } from "@/lib/discipline/score";
 import { useTerminalLayout, type TerminalLayout } from "@/lib/use-terminal-layout";
 import { useReplayPerf } from "@/lib/use-replay-perf";
@@ -98,6 +99,7 @@ import type {
   MorningUnavailable,
 } from "@/lib/morning";
 import type { RunRecord } from "@/lib/lessons/types";
+import type { MyRounds } from "@/lib/my-rounds";
 import {
   RETIRED_TEXT,
   carryHeld,
@@ -1751,6 +1753,7 @@ function MorningLesson({
                     >
                       收起計畫
                     </button>
+                    {data.mine && <MyRoundTip mine={data.mine} />}
                     <div className="td-setup">
                       {!singlePane && setup}
                       <PlanForm
@@ -1814,6 +1817,7 @@ function MorningLesson({
                 <Completion
                   session={session}
                   celebration={data?.celebration ?? null}
+                  mine={data?.mine?.id === session.id ? data.mine : null}
                   busy={Boolean(busy)}
                   onRestart={() => {
                     setAuto(false);
@@ -2484,11 +2488,14 @@ function ReflectionForm({
 function Completion({
   session,
   celebration,
+  mine,
   busy,
   onRestart,
 }: {
   session: MorningState;
   celebration: Celebration | null;
+  /** 和上一局比, when it is about this round. */
+  mine: MyRounds | null;
   busy: boolean;
   onRestart: () => void;
 }) {
@@ -2523,6 +2530,7 @@ function Completion({
           {exercise.no} · {exercise.title}，已完成本輪復盤
         </h2>
       )}
+      {mine && <MyRoundCard mine={mine} />}
       <ul className="mt-4 grid gap-3 sm:grid-cols-2">
         {achievements.map((item) => (
           <li

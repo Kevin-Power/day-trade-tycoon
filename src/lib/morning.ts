@@ -4,6 +4,7 @@ import type { ThreeGates } from "./market/three-gates.ts";
 import type { BookLevels } from "./lessons/books.ts";
 import type { TradeRow } from "./lessons/trades.ts";
 import type { LessonPicker, RunRecord } from "./lessons/types.ts";
+import type { MyRounds } from "./my-rounds.ts";
 
 /**
  * 自動出場 in ticks (morning-exit.ts, since 2026-11-09; percentages before): 停利 is 最低獲利檔 plus `takeProfitTicks`,
@@ -173,6 +174,8 @@ export type MorningResponse = {
   lessons?: MorningLessonSummary[];
   /** Only on the request that finished the round; retries and other actions have none. */
   celebration?: Celebration | null;
+  /** 和上一局比: with a round that ended and with the next one's picker; never while a round is being played. */
+  mine?: MyRounds;
   /** Advance only: the cell just revealed. */
   delta?: MorningDelta;
   /** Snapshots only: the last revealed trades of each stock of the run. */
