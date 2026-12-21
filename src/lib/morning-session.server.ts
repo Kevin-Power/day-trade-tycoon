@@ -3,7 +3,9 @@ import { advanceDelta, applyMorningAction, createMorningState, endMorningRun, Mo
   visibleMorningState, visibleTape, type MorningStoredState } from "./morning-engine.ts";
 import type { Sql } from "./db.ts";
 import type { MorningAction, MorningBookCell, MorningReply, MorningResponse, MorningState } from "./morning.ts";
+import { loadOwnRounds } from "./coach-runs.server.ts";
 import { celebrationAfterSave } from "./discipline/records.server.ts";
+import { MY_ROUNDS_READ, myRounds, type MyRounds } from "./my-rounds.ts";
 import type { Celebration } from "./discipline/score.ts";
 import { parseLessonId, type RunSource } from "./lessons/daily-lessons.server.ts";
 import { MAX_RUN_CODES } from "./lessons/default-codes.ts";
@@ -128,6 +130,17 @@ export async function readRunRecords(sql: Sql, userId: string): Promise<RunRecor
       completed: Boolean(row.completed),
     }];
   });
+}
+
+/** 和上一局比, to spread into a reply. A nicety: a round saved in a shape the rules cannot read leaves it out. */
+async function withMine(sql: Sql, userId: string): Promise<{ mine?: MyRounds }> {
+  const rounds = await loadOwnRounds(sql, userId, MY_ROUNDS_READ);
+  try {
+    const mine = myRounds(rounds);
+    return mine ? { mine } : {};
+  } catch {
+    return {};
+  }
 }
 
 /** The recorded books of one of the run's stocks in the cell just revealed (cursor − 1); never any other cell. */
@@ -261,6 +274,7 @@ export async function loadMorningSession(sql: Sql, userId: string, options: Morn
       if (state.completed) {
         const picker = await market.picker(date, guest);
         if (picker) response.picker = await withTruewave(sql, userId, market, picker);
+        Object.assign(response, await withMine(sql, userId));
       }
       return response;
     } catch (error) {
@@ -273,7 +287,7 @@ export async function loadMorningSession(sql: Sql, userId: string, options: Morn
   const dayList = await market.picker(pickerDate, guest);
   if (!dayList) throw new MorningError(400, NOT_OPEN);
   const picker = await withTruewave(sql, userId, market, dayList);
-  return { catalog: await market.pickerCatalog(picker, guest), state: null, ...shared, picker, ...(blockedRun ? { blockedRun } : {}) };
+  return { catalog: await market.pickerCatalog(picker, guest), state: null, ...shared, picker, ...(await withMine(sql, userId)), ...(blockedRun ? { blockedRun } : {}) };
 }
 
 /**
@@ -339,6 +353,7 @@ export async function mutateMorningSession(sql: Sql, userId: string, input: unkn
   }
   let state: MorningStoredState;
   let celebration: Celebration | null = null;
+  let mine: { mine?: MyRounds } = {};
   if (action.action === "start") {
     const active = await sql<SessionRow>`SELECT id, state_json FROM morning_sessions
       WHERE user_id = ${userId} AND lesson_id = ${lessonId} AND completed = FALSE FOR UPDATE`;
@@ -374,12 +389,13 @@ export async function mutateMorningSession(sql: Sql, userId: string, input: unkn
     // The engine refuses a finished run, so a finish that gets here completes it exactly once. Abandoning never counts.
     if (action.action === "finish" && !before.completed && state.completed)
       celebration = await celebrationAfterSave(sql, userId, now, { practice: state.id });
+    if (action.action === "finish" && !retired) mine = await withMine(sql, userId);
   }
   const counts = await sql<{ count: number }>`SELECT count(*)::int AS count FROM morning_requests WHERE session_id = ${state.id}::uuid`;
   if (counts[0].count >= 1_000) throw new MorningError(429, "本次練習操作次數已達上限，請聯絡講師");
   await sql`INSERT INTO morning_requests (user_id, request_id, session_id, action_hash)
     VALUES (${userId}, ${action.requestId}::uuid, ${state.id}::uuid, ${hash})`;
-  const response = retired ? retiredReply(state, date) : await replyTo(action, market, date, state, guest);
+  const response = { ...(retired ? retiredReply(state, date) : await replyTo(action, market, date, state, guest)), ...mine };
   return celebration ? { ...response, celebration } : response;
 }
 

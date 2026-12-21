@@ -1,5 +1,6 @@
 import { spawn, fork } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync, appendFileSync, statSync, readdirSync, copyFileSync, lstatSync } from 'node:fs';
 import { dirname, join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,7 +119,30 @@ function logger(secrets = []) {
     appendFileSync(path, `${new Date().toISOString()} ${text.endsWith('\n') ? text : text + '\n'}`);
   };
 }
-async function run() {
+// The supervisor in a process of its own: no console window, and it outlives whoever started it.
+function spawnSupervisor(stderr) {
+  return spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--runtime', runtime], { cwd: workspace, detached: true, windowsHide: true, stdio: ['ignore', 'ignore', stderr] });
+}
+// What the scheduled task runs. The task lives in the user's session, so Windows gives this process a console
+// window on the desktop, and closing that window ends it at once (2026-12-22: four stops with no log line, 11/14
+// twice, 11/29 and 12/16, each minutes after a restart had opened the window). So it only starts the supervisor and
+// waits for it: the window can be closed, and the task still counts as running, and ends with the same exit code.
+async function runWindow() {
+  const log = logger();
+  const child = spawnSupervisor('pipe');
+  child.stderr.pipe(process.stderr);
+  if (process.stdout.isTTY) {
+    process.title = '當沖大富翁網站';
+    console.log('當沖大富翁網站正在背景執行。這個視窗可以關掉，網站不會停。\n要停站請用 scripts\\hosting\\host.ps1 stop。');
+  }
+  process.on('SIGHUP', () => {
+    try { log('supervisor', `Console window closed; the supervisor pid=${child.pid} keeps running.`); } finally { process.exit(0); }
+  });
+  process.on('SIGINT', () => console.log('網站還在背景執行；要停站請用 scripts\\hosting\\host.ps1 stop。'));
+  const [code] = await once(child, 'exit');
+  process.exitCode = code ?? 1;
+}
+async function serve() {
   runLog = logger();
   runLog('supervisor', `Starting supervisor pid=${process.pid}.`);
   runStage = 'loading hosting configuration';
@@ -269,7 +293,7 @@ async function startCommand() {
     if (lock.kind !== 'service') throw new Error('Runtime maintenance is active.');
     console.log(JSON.stringify({ alreadyRunning: true, healthy: await health(config), state: readJson(stateFile) }, null, 2)); return;
   }
-  const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'run', '--runtime', runtime], { cwd: workspace, detached: true, windowsHide: true, stdio: 'ignore' });
+  const child = spawnSupervisor('ignore');
   child.unref();
   const deadline = Date.now() + 95000;
   while (Date.now() < deadline) {
@@ -316,7 +340,8 @@ async function backupCommand() {
   }
 }
 try {
-  if (command === 'run') await run();
+  if (command === 'run') await runWindow();
+  else if (command === 'serve') await serve();
   else if (command === 'start') await startCommand();
   else if (command === 'stop') await stopCommand();
   else if (command === 'status') {
@@ -328,7 +353,7 @@ try {
 } catch (error) {
   // Startup failures can precede the normal run loop and its redacted logger.
   // Persist the stage and error type without copying possibly sensitive input.
-  if (command === 'run') {
+  if (command === 'serve') {
     try { runLog?.('supervisor', `Fatal during ${runStage}: ${error.code ?? error.name ?? 'Error'}.`); } catch { /* Preserve the original failure. */ }
   }
   console.error(`[hosting] ${error.message}`); process.exitCode = 1;

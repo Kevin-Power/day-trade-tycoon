@@ -4034,6 +4034,116 @@ html:has(.trading-desk) #app {
   font-size: 13px;
   font-weight: 600;
 }
+/* 和上一局比 (2026-12-22): after a round, and 這局試一件事 with the next plan. */
+.trading-desk .td-mine {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  max-width: 720px;
+  margin: 14px 0;
+  padding: 14px;
+  color: var(--td-fg);
+  background: var(--td-raised);
+  border: 1px solid var(--td-select-line);
+  border-radius: var(--td-radius);
+}
+.trading-desk .td-mine h3 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.trading-desk .td-mine p {
+  margin: 0;
+}
+.trading-desk .td-mine-good {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trading-desk .td-mine-good li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 16px;
+  line-height: 1.6;
+}
+.trading-desk .td-mine-good svg {
+  flex: none;
+  margin-top: 4px;
+  color: var(--td-accent);
+}
+.trading-desk .td-mine-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.trading-desk .td-mine-table :is(th, td) {
+  padding: 7px 0 7px 10px;
+  border-bottom: 1px solid var(--td-line);
+  font-weight: 400;
+  text-align: right;
+  vertical-align: top;
+}
+.trading-desk .td-mine-table :is(thead th, tbody th) {
+  color: var(--td-muted);
+}
+.trading-desk .td-mine-table tr > :first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.trading-desk .td-mine-table td {
+  word-break: keep-all;
+}
+.trading-desk .td-mine-table td:last-child {
+  font-weight: 600;
+}
+.trading-desk .td-mine-better {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  color: var(--td-select-fg);
+  background: var(--td-select-bg);
+  border: 1px solid var(--td-select-line);
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.trading-desk .td-mine-next {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--td-select-bg);
+  border-radius: var(--td-radius);
+}
+.trading-desk .td-mine-kicker {
+  color: var(--td-select-fg);
+  font-size: 14px;
+  font-weight: 600;
+}
+.trading-desk .td-mine-todo {
+  text-wrap: balance;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.trading-desk .td-mine-why,
+.trading-desk .td-mine-foot {
+  color: var(--td-muted);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.trading-desk .td-mine-tip {
+  gap: 2px;
+  margin: 10px 0;
+  padding: 10px 12px;
+  background: var(--td-select-bg);
+}
+.trading-desk .td-mine-tip .td-mine-todo {
+  font-size: 17px;
+}
 .trading-desk .td-celebrate {
   display: grid;
   gap: 10px;
@@ -4200,6 +4310,18 @@ html:has(.trading-desk) #app {
   flex: 1 1 160px;
   min-height: 44px;
   text-decoration: none;
+}
+.trading-desk[data-layout="senior"] .td-mine h3 {
+  font-size: 24px;
+}
+.trading-desk[data-layout="senior"] :is(.td-mine-good li, .td-mine-table, .td-mine-kicker, .td-mine-why, .td-mine-foot) {
+  font-size: 18px;
+}
+.trading-desk[data-layout="senior"] .td-mine-todo {
+  font-size: 22px;
+}
+.trading-desk[data-layout="senior"] .td-mine-better {
+  font-size: 16px;
 }
 .trading-desk[data-layout="senior"] .td-celebrate h3 {
   font-size: 23px;

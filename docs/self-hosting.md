@@ -89,6 +89,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\hosting\host.ps1 i
 
 排程對它啟動的 supervisor 設有失敗後每分鐘重啟、最多 3 次；不會接管原先由其他程序直接啟動的 instance。更新啟動腳本後，既有直接啟動的 instance 仍應在計畫停機時正常 `stop`、完成備份，再以 `start` 啟動，並確認輸出 `launchMode: "scheduled-task"`。`launchMode: "existing-supervisor"` 只表示沿用當前 instance，不證明它由排程監督。排程重試次數用完、電腦離線或使用者登出仍可能中斷服務。supervisor 日誌會記錄每次程序啟動；run 前置失敗會留下執行階段與錯誤類型，不寫入環境秘密。
 
+### 桌面上的黑色視窗
+
+排程跑在使用者的桌面工作階段，所以 Windows 會替它開一個主控台視窗。2026-12-22 以前 supervisor 就在那個視窗裡，**關掉視窗網站就直接停掉，日誌也不會留下任何一行**（11/14 兩次、11/29、12/16，都在重開後幾分鐘到半小時內），要等看門狗 5 到 10 分鐘內重新開站。
+
+現在排程執行的 `supervisor.mjs run` 只負責把真正的 supervisor（`supervisor.mjs serve`）開成獨立、沒有視窗的程序，然後等它結束：
+
+- 視窗標題是「當沖大富翁網站」，可以直接關掉，網站繼續跑；`supervisor.log` 會留下 `Console window closed`。
+- 視窗還在時，排程狀態是 `Running`，結束代碼和 supervisor 相同。關掉視窗後排程會變成 `Ready`，但 runtime 鎖還在，`start`、`status` 和看門狗都以鎖為準，不會開出第二份。
+- 停站一律用 `host.ps1 stop`。關視窗、在視窗裡按 Ctrl+C 或結束排程工作都不是停站的方法。
+
 ## 開機自動啟動（免登入）
 
 2026-11-12 凌晨 Windows Update 重開機後沒有人登入，主機排程和看門狗都沒有跑，網站停到早上登入為止（約 9 小時）。免登入安裝讓兩個排程在沒有人登入時也會執行。在**以系統管理員身分開啟**的 PowerShell 中執行：
